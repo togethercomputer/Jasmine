@@ -1,0 +1,13 @@
+{
+  "_comment": "Stage 1 alternative if the 4B plateaus on long-state quality judgments. Same data, same format. Roughly 2x the training and serving cost of the 4B.",
+  "model": "Qwen/Qwen3.5-9B",
+  "suffix": "qdm-9b-v0",
+  "lora_r": 16,
+  "lora_alpha": 32,
+  "n_epochs": 2,
+  "learning_rate": 3e-05,
+  "max_seq_length": 8192,
+  "batch_size": 8,
+  "n_evals": 8,
+  "n_checkpoints": 4
+}

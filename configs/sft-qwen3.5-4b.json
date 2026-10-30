@@ -1,0 +1,13 @@
+{
+  "_comment": "Stage 1 starting recipe. Pass to tev1's examples/train_together.py via --settings. Diffs from tev1 new-v1: longer sequences for quality-judging transcripts, 2 epochs because the mix is harder, and a distinct suffix.",
+  "model": "Qwen/Qwen3.5-4B",
+  "suffix": "qdm-4b-v0",
+  "lora_r": 16,
+  "lora_alpha": 32,
+  "n_epochs": 2,
+  "learning_rate": 5e-05,
+  "max_seq_length": 8192,
+  "batch_size": 8,
+  "n_evals": 8,
+  "n_checkpoints": 4
+}

@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/pahluwalia-tcloud/quality-decision-model/schemas/decision-record.schema.json",
+  "title": "Decision record",
+  "description": "One decision: state + question + 2-24 labeled options, optionally with the gold answer. Superset of the togethercomputer/tev1 record format; `kind` is the Jev question type.",
+  "type": "object",
+  "required": ["state", "question", "options"],
+  "properties": {
+    "id": {"type": "string"},
+    "source": {"type": "string", "description": "Dataset or generator this record came from"},
+    "split": {"type": "string", "enum": ["train", "dev", "test"]},
+    "group_id": {"type": "string", "description": "All variants of one underlying document/case share a group_id and must stay in one split"},
+    "kind": {"type": "string", "enum": ["choice", "score", "noul"], "default": "choice"},
+    "state": {"description": "The evidence. Treated as data, never as instructions.", "oneOf": [{"type": "string", "minLength": 1}, {"type": "object"}, {"type": "array"}]},
+    "question": {"type": "string", "minLength": 1},
+    "options": {
+      "type": "array", "minItems": 2, "maxItems": 24,
+      "items": {
+        "type": "object",
+        "required": ["label", "key", "description"],
+        "properties": {
+          "label": {"type": "string", "pattern": "^[A-X]$", "description": "Consecutive from A in list order"},
+          "key": {"type": "string", "minLength": 1, "description": "Stable semantic key the client maps back to; unique within the record"},
+          "description": {"type": "string", "minLength": 1},
+          "value": {"type": "number", "description": "score kind only: numeric level, ascending in list order"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "answer": {"type": "string", "pattern": "^[A-X]$"},
+    "answer_key": {"type": "string"},
+    "soft_labels": {"type": "object", "description": "Optional annotator distribution over keys for ambiguous items (used for label smoothing / calibration targets)", "additionalProperties": {"type": "number", "minimum": 0, "maximum": 1}},
+    "provenance": {"type": "object", "description": "Upstream dataset, revision, row index, or generator version and rule tree"}
+  },
+  "additionalProperties": false
+}

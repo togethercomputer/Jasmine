@@ -1,0 +1,24 @@
+name: Checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Unit tests (standard library only)
+        run: python -m unittest discover -s tests -t . -v
+      - name: Validate example records against the contract
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          from qdm.contract import validate_record, request_body
+          for p in sorted(pathlib.Path("examples").glob("*.json")):
+              rec = validate_record(json.loads(p.read_text()))
+              request_body(rec, "model")
+              print("ok", p)
+          PY

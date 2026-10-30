@@ -1,0 +1,15 @@
+{
+  "kind": "score",
+  "state": {
+    "user_request": "Write a one-sentence summary of why the sky is blue.",
+    "assistant_response": "The sky looks blue because air molecules scatter shorter (blue) wavelengths of sunlight more strongly than longer ones, so scattered blue light reaches your eyes from every direction."
+  },
+  "question": "Rate how well the assistant response satisfies the user request: correct, complete, and within the requested length.",
+  "options": [
+    {"label": "A", "key": "1", "description": "Fails the request or is wrong.", "value": 1},
+    {"label": "B", "key": "2", "description": "Partially addresses it with notable errors or omissions.", "value": 2},
+    {"label": "C", "key": "3", "description": "Acceptable; minor issues.", "value": 3},
+    {"label": "D", "key": "4", "description": "Good; meets all stated constraints.", "value": 4},
+    {"label": "E", "key": "5", "description": "Excellent; accurate, complete, and precisely within constraints.", "value": 5}
+  ]
+}

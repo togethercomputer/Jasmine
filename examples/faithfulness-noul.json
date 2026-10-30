@@ -1,0 +1,13 @@
+{
+  "kind": "noul",
+  "state": {
+    "source_document": "Order #4471 shipped on March 3 via ground service. Estimated delivery is March 8. The customer requested a signature on delivery.",
+    "assistant_answer": "Your order shipped March 3 and should arrive by March 8. No signature will be required."
+  },
+  "question": "Is every claim in the assistant answer supported by the source document?",
+  "options": [
+    {"label": "A", "key": "yes", "description": "Every claim is supported."},
+    {"label": "B", "key": "no", "description": "At least one claim is unsupported or contradicted."},
+    {"label": "C", "key": "unknown", "description": "The document does not contain enough information to judge."}
+  ]
+}

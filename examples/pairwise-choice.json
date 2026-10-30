@@ -1,0 +1,14 @@
+{
+  "kind": "choice",
+  "state": {
+    "user_request": "Give me a regex that matches a US ZIP code (5 digits, optional -4 digits).",
+    "response_1": "^\\d{5}(-\\d{4})?$",
+    "response_2": "Use \\d+ to match the digits in a ZIP code."
+  },
+  "question": "Which response better satisfies the user request?",
+  "options": [
+    {"label": "A", "key": "response_1", "description": "Response 1 is better."},
+    {"label": "B", "key": "response_2", "description": "Response 2 is better."},
+    {"label": "C", "key": "tie", "description": "They are equally good or equally bad."}
+  ]
+}
