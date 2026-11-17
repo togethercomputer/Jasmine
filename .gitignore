@@ -4,6 +4,7 @@ __pycache__/
 .env
 data/
 outputs/
+runs/
 .cache/
 *.egg-info/
 dist/

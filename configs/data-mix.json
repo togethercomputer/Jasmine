@@ -1,0 +1,23 @@
+{
+  "_comment": "Training budgets per source (train split). dev gets dev_ratio of each budget from the source's own dev split (or generated for synthetic). test_frame is the pool the frozen human-labeled test is sampled from (docs/04-evaluation.md); it is never trained on.",
+  "dev_ratio": 0.06,
+  "test_frame_fraction_of_train_pool": 0.04,
+  "test_frame_per_family": 500,
+  "budgets": {
+    "helpsteer2": 30000,
+    "hh_rlhf": 15000,
+    "ultrafeedback_binarized": 15000,
+    "xsum_factuality": 6000,
+    "multi_nli": 10000,
+    "boolq": 5000,
+    "banking77": 5000,
+    "synthetic_policy": 20000,
+    "synthetic_constraint": 15000,
+    "synthetic_tool": 10000
+  },
+  "augment": {
+    "inject_fraction": 0.05,
+    "permute_fraction": 0.05,
+    "distract_fraction": 0.03
+  }
+}

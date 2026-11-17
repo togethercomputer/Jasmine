@@ -18,7 +18,23 @@ jobs:
           import json, pathlib
           from qdm.contract import validate_record, request_body
           for p in sorted(pathlib.Path("examples").glob("*.json")):
-              rec = validate_record(json.loads(p.read_text()))
-              request_body(rec, "model")
+              request_body(validate_record(json.loads(p.read_text())), "model")
               print("ok", p)
           PY
+      - name: Offline dataset build and validation
+        run: |
+          python scripts/build_dataset.py --output /tmp/ds --synthetic-scale 0.02
+          python scripts/validate_dataset.py /tmp/ds > /dev/null
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install CPU torch and the train extra
+        run: |
+          pip install --index-url https://download.pytorch.org/whl/cpu torch
+          pip install -e ".[train]"
+      - name: End-to-end smoke on a toy model
+        run: python scripts/smoke_e2e.py --workdir /tmp/qdm-smoke --steps 10

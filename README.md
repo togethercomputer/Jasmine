@@ -1,96 +1,74 @@
 # quality-decision-model
 
-What it takes to train a Jev-style **quality decision model**: a model that takes a `state`
-and a typed question and returns one option with a probability, no prose. This repo holds the
-plan, the decision contract, and the small amount of code that is not already in
-[togethercomputer/tev1](https://github.com/togethercomputer/tev1).
+A Jev-style **quality decision model**: give it a `state` and a typed question, get back one
+option with a calibrated probability, no prose. This repo is everything except the GPUs:
+pinned data sources, offline builders for seven decision families, a LoRA trainer that runs
+on your own cards or as a Together job, a local and endpoint evaluator, calibration, a
+serving script, and the frozen-test annotation workflow. All of it is exercised end to end
+on CPU with a toy model in CI.
 
-## Short answer
+## Status
 
-Together already has the first half. **Tev1-4B-experimental** is a $17 LoRA fine-tune of
-Qwen3.5-4B on 37,840 classification-shaped examples that returns one option letter under a
-regex constraint. It scores 88% on its own dev set and 100% on policy transfer, serves ~159
-decisions/s per H100, and is priced at $0.042/M input, $0 output. Its recipe, builders, and
-eval scripts are open.
+| Piece | State | Needs |
+|---|---|---|
+| Decision contract (`qdm/contract.py`), byte-compatible with Together's open Tev1 | done, tested | |
+| Public-source converters: HelpSteer2, hh-rlhf, UltraFeedback, XSum factuality, MultiNLI, BoolQ, Banking77 | done, tested on fixtures | `scripts/lock_sources.py` + `fetch_sources.py` once, with huggingface.co reachable |
+| Synthetic rule-labeled families: policies with missing facts, checkable constraints, tool-call defects | done, deterministic | |
+| Adversarial augmentation: injection, permutation, distractors | done | |
+| Build → validate → render pipeline with manifests and split isolation | done, runs offline | tokenizer download for the token audit |
+| LoRA trainer with completion-only loss (`train/train_lora.py`) and Together launcher | done, smoke-tested on CPU | **GPUs** (or a Together job) |
+| Evaluator (local logits or any OpenAI-compatible endpoint), calibration, report | done, tested | |
+| vLLM serving script, client | done | a trained model |
+| Frozen human test: sampler, annotation guide, label importer with agreement | done | two annotators, ~2–3k items |
+| RL for calibrated decisions (stage 3) | deliberately not started | an outcome signal that is not a per-example label |
 
-What it is missing to be a *quality* decision model like Jev, in order of cost:
+What is still a judgment call, not code: which decision families matter most for your
+product (the budgets in `configs/data-mix.json` are a proposal), and whether probabilities are
+a v1 requirement. Both are listed in `docs/05-cost-and-timeline.md`.
 
-1. **The right data.** Tev1 was trained on NLI, BoolQ, Banking77, AG News, SST-5, and
-   synthetic policy and routing trees. It has never seen a response-quality judgment, a
-   faithfulness check, or a rubric score. On tev1's own paired rerun against Jev it tied on
-   tool-risk and routing but got 50.6% vs Jev's 62.9% on phishing, with 1.3% recall. A
-   quality model needs ~150k examples across pairwise preference, rubric scoring,
-   faithfulness, criterion checks, policy, and tool-call quality, mostly human- or
-   rule-labeled, trained at 8k rather than 2k tokens. This is the bulk of the work.
-2. **Probabilities that mean something.** Jev's differentiator is calibration. An SFT
-   model's logprobs are overconfident by construction. Per-kind temperature scaling fit on a
-   dev split fixes most of it at zero training cost; soft labels from annotator disagreement
-   fix more. RL ("RLCD") only pays off once there is an outcome signal that is not a
-   per-example label. Do not run it before that.
-3. **A fresh human-labeled test.** Tev1's numbers are reused development benchmarks.
-   2–3k items, two annotators plus adjudication, scored once per release candidate.
+## Quick start
 
-Order-of-magnitude cost: low hundreds of dollars of training per run on a 4B, roughly twice
-that on a 9B, $5–15k for the human test set, one ML engineer for five to six weeks plus a PM
-at half time. Six weeks to a go/no-go. Details and gates in `docs/05-cost-and-timeline.md`.
+```bash
+pip install -e ".[data,train]"
+python -m unittest discover -s tests -t .           # 42 offline tests
+python scripts/smoke_e2e.py --workdir /tmp/qdm-smoke   # full pipeline on CPU, toy model, ~1 min
+```
 
-## What is in this repo
+Then follow `docs/06-runbook.md`: lock and fetch sources, build `data/v1`, freeze the test
+set, train (`make train` or `train/train_together.py --launch`), evaluate, calibrate, serve.
+
+## Why this shape
+
+Together's Tev1-4B-experimental showed the recipe works: a $17 LoRA on Qwen3.5-4B returning
+one letter under a regex constraint, 88% on its dev set, ~159 decisions/s per H100. It also
+showed the gap: trained on classification data, it tied Jev on routing and tool risk but got
+50.6% vs 62.9% on phishing with 1.3% recall, and its logprobs are uncalibrated. This repo
+keeps Tev1's prompt bytes so its data, endpoints, and comparisons still work, and adds the
+three things a quality judge needs: quality-judging data, calibrated probabilities, and a
+fresh human-labeled test. The plan and the reasoning are in `docs/01` through `05`.
+
+## Layout
 
 | Path | What |
 |---|---|
-| `docs/01-decision-contract.md` | Jev's API shape, Tev1's, and this repo's: byte-compatible with Tev1 plus `kind`, probabilities, calibration |
-| `docs/02-data-recipe.md` | Seven decision families, label sources, budgets, format rules, rights |
-| `docs/03-training-and-calibration.md` | SFT → temperature scaling → soft labels → RL only with an outcome signal; what is out of scope |
-| `docs/04-evaluation.md` | Dev / fresh test / paired Jev protocol; metrics; robustness checks |
-| `docs/05-cost-and-timeline.md` | Compute, people, six-week plan, decisions the owner needs to make |
-| `schemas/decision-record.schema.json` | Record schema (superset of tev1's) |
-| `configs/sft-qwen3.5-{4b,9b}.json` | Training settings for tev1's `examples/train_together.py --settings` |
-| `qdm/contract.py` | Validate records, render messages, build the Together request. Same `SYSTEM` string and payload as tev1 |
-| `qdm/probs.py` | First-token logprobs over option letters → probability distribution; expected score |
-| `qdm/calibration.py` | Temperature scaling, ECE, Brier, NLL, reliability table |
-| `qdm/report.py` | `python -m qdm.report results.jsonl --calibrate dev.jsonl` |
-| `examples/*.json` | A score, a noul, and a pairwise choice record for quality judging |
-| `tests/` | 22 unit tests, standard library only |
-
-Not in this repo on purpose: dataset builders, the training launcher, the endpoint evaluator.
-Those live in tev1 and this contract is compatible with them. Extend there, consume here.
-
-## Use
-
-Python 3.12+, no dependencies.
-
-```bash
-python -m unittest discover -s tests -t . -v
-```
-
-Build a request for a deployed decision endpoint and read back a distribution:
-
-```python
-import json, os, urllib.request
-from qdm import request_body, letter_distribution, apply_temperature
-
-record = json.load(open("examples/faithfulness-noul.json"))
-body = request_body(record, model=os.environ["TOGETHER_MODEL"])
-req = urllib.request.Request("https://api.together.ai/v1/chat/completions",
-                             data=json.dumps(body).encode(),
-                             headers={"Authorization": f"Bearer {os.environ['TOGETHER_API_KEY']}",
-                                      "Content-Type": "application/json"})
-resp = json.load(urllib.request.urlopen(req))
-labels = [o["label"] for o in record["options"]]
-dist = letter_distribution(resp["choices"][0]["logprobs"], labels)
-probs = apply_temperature(dist["probs"], labels, temperature=1.0)  # replace with the fitted per-kind T
-print(probs, dist["coverage"])
-```
-
-Score a results file (fields documented in `qdm/report.py`):
-
-```bash
-python -m qdm.report outputs/test/results.jsonl --calibrate outputs/dev/results.jsonl
-```
+| `docs/01-05` | contract, data recipe, training and calibration, evaluation, cost and timeline |
+| `docs/06-runbook.md` | every command from clone to served model |
+| `docs/annotation-guide.md` | instructions for the frozen test's annotators |
+| `sources.lock.json` | pinned public sources with licenses; `scripts/lock_sources.py` fills revisions |
+| `configs/data-mix.json` | per-source budgets, dev ratio, augmentation fractions |
+| `configs/sft-qwen3.5-{4b,9b}.json` | training settings shared by the local trainer and the Together launcher |
+| `qdm/contract.py`, `probs.py`, `calibration.py` | record validation and rendering; logprobs → distribution; temperature scaling and metrics |
+| `qdm/data/` | converters, synthetic generators, augmentation, build, validate, render |
+| `qdm/evaluate.py`, `calibrate.py`, `report.py`, `client.py` | evaluation runners, temperature fitting, metrics report, endpoint client |
+| `train/train_lora.py`, `train/train_together.py` | local LoRA SFT; Together fine-tuning job |
+| `scripts/` | lock, fetch, build, validate, sample test frame, import labels, smoke e2e |
+| `serve/` | vLLM launch script and serving notes |
+| `schemas/`, `examples/` | record schema; score, noul, and pairwise example records |
+| `tests/` | contract, probabilities, calibration, report, data layer, trainer masking, endpoint client |
 
 ## Sources
 
-- Tev1 recipe, run record, and paired Jev rerun: https://github.com/togethercomputer/tev1
+- Tev1 recipe, run record, paired Jev rerun: https://github.com/togethercomputer/tev1
 - Tev1 weights: https://huggingface.co/togethercomputer/Tev1-4B-experimental
 - Together's write-up: https://www.together.ai/blog/how-to-train-your-own-jev
 - Jev overviews (third-party; TypeSafe has not published architecture, weights, or a paper):
@@ -102,4 +80,4 @@ python -m qdm.report outputs/test/results.jsonl --calibrate outputs/dev/results.
 ## License
 
 MIT for code and original documentation. Third-party datasets and model weights referenced
-here keep their own terms.
+here keep their own terms; see `sources.lock.json`.

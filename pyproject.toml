@@ -8,14 +8,20 @@ requires-python = ">=3.12"
 dependencies = []
 
 [project.optional-dependencies]
+data = ["datasets>=3,<6", "huggingface_hub>=0.25"]
+train = ["torch>=2.4", "transformers>=4.51,<5", "peft>=0.14", "accelerate>=1.0"]
 together = ["together>=2.23,<3"]
+all = ["quality-decision-model[data,train,together]"]
 
 [project.scripts]
 qdm-report = "qdm.report:main"
+qdm-evaluate = "qdm.evaluate:main"
+qdm-calibrate = "qdm.calibrate:main"
+qdm-decide = "qdm.client:main"
 
 [build-system]
 requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["qdm"]
+packages = ["qdm", "qdm.data"]

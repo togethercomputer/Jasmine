@@ -1,0 +1,189 @@
+"""LoRA SFT for a decision model on your own GPUs. Completion-only loss on the answer letter.
+
+    python train/train_lora.py --config configs/sft-qwen3.5-4b.json --data data/v1 --output runs/qdm-4b-v0
+    accelerate launch train/train_lora.py ...         # multi-GPU (DDP) with the same arguments
+
+Reads sft/{train,dev}.jsonl, renders each row with the base model's chat template
+(thinking disabled), masks everything but the answer letter + EOS in the labels, trains a
+PEFT LoRA adapter, and saves the adapter, the merged model (--merge), the resolved settings,
+and a run.json record. Settings come from the same JSON files used for the Together API path
+(train/train_together.py); keys follow Together's fine-tuning API names so one config serves both.
+
+Dependencies: pip install -e .[train]   (torch, transformers, peft, accelerate)
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import sys
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+DEFAULTS = {
+    "model": "Qwen/Qwen3.5-4B", "revision": None,
+    "lora_r": 16, "lora_alpha": 32, "lora_dropout": 0.0, "lora_trainable_modules": "all-linear",
+    "n_epochs": 2, "batch_size": 8, "gradient_accumulation_steps": 1, "learning_rate": 5e-5,
+    "lr_scheduler_type": "cosine", "warmup_ratio": 0.03, "weight_decay": 0.0, "max_grad_norm": 1.0,
+    "max_seq_length": 8192, "random_seed": 42, "n_evals": 8, "n_checkpoints": 4,
+    "bf16": True, "gradient_checkpointing": True,
+}
+IGNORED_KEYS = {"_comment", "suffix", "training_method", "lora", "packing", "min_lr_ratio", "scheduler_num_cycles",
+                "early_stopping_enabled", "train_on_inputs"}  # Together-API-only or implied here
+
+
+def load_settings(path: Path | None, overrides: dict) -> dict:
+    settings = dict(DEFAULTS)
+    if path:
+        for k, v in json.loads(path.read_text()).items():
+            if k in IGNORED_KEYS:
+                continue
+            if k not in DEFAULTS:
+                raise SystemExit(f"unknown setting {k!r} in {path}")
+            settings[k] = v
+    settings.update({k: v for k, v in overrides.items() if v is not None})
+    return settings
+
+
+def read_jsonl(path: Path) -> list[dict]:
+    return [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
+
+
+def encode(tokenizer, messages: list[dict], max_len: int) -> dict | None:
+    """Token ids with labels = -100 everywhere except the completion (answer letter + EOS).
+
+    The prompt is the chat template with the generation prompt and thinking disabled, exactly
+    what inference sends; the completion is the letter plus the EOS token appended as text.
+    Rendering the full chat instead would depend on how the template treats a trailing
+    assistant turn (Qwen's inserts or omits an empty think block), so it is avoided.
+    """
+    prompt = tokenizer.apply_chat_template(messages[:-1], tokenize=False, add_generation_prompt=True, enable_thinking=False)
+    completion = messages[-1]["content"] + tokenizer.eos_token
+    p_ids = tokenizer(prompt, add_special_tokens=False)["input_ids"]
+    c_ids = tokenizer(completion, add_special_tokens=False)["input_ids"]
+    if tokenizer(prompt + completion, add_special_tokens=False)["input_ids"] != p_ids + c_ids:
+        raise ValueError("prompt + completion do not tokenize independently; check the tokenizer")
+    if len(p_ids) + len(c_ids) > max_len:
+        return None
+    return {"input_ids": p_ids + c_ids, "labels": [-100] * len(p_ids) + c_ids}
+
+
+class DecisionDataset:
+    def __init__(self, rows, tokenizer, max_len):
+        self.items, self.dropped = [], 0
+        for r in rows:
+            enc = encode(tokenizer, r["messages"], max_len)
+            if enc is None:
+                self.dropped += 1
+            else:
+                self.items.append(enc)
+
+    def __len__(self):
+        return len(self.items)
+
+    def __getitem__(self, i):
+        return self.items[i]
+
+
+def collate(tokenizer):
+    pad = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else tokenizer.eos_token_id
+
+    def _collate(batch):
+        import torch
+        n = max(len(b["input_ids"]) for b in batch)
+        ids = torch.full((len(batch), n), pad, dtype=torch.long)
+        labels = torch.full((len(batch), n), -100, dtype=torch.long)
+        mask = torch.zeros((len(batch), n), dtype=torch.long)
+        for i, b in enumerate(batch):
+            L = len(b["input_ids"])
+            ids[i, :L] = torch.tensor(b["input_ids"])
+            labels[i, :L] = torch.tensor(b["labels"])
+            mask[i, :L] = 1
+        return {"input_ids": ids, "labels": labels, "attention_mask": mask}
+    return _collate
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--config", type=Path)
+    parser.add_argument("--data", type=Path, required=True, help="dataset dir with sft/train.jsonl and sft/dev.jsonl")
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--model", help="override base model id or local path")
+    parser.add_argument("--max-seq-length", type=int, dest="max_seq_length")
+    parser.add_argument("--n-epochs", type=float, dest="n_epochs")
+    parser.add_argument("--max-steps", type=int, default=-1, help="stop early (smoke tests)")
+    parser.add_argument("--merge", action="store_true", help="also save merged full weights for serving")
+    parser.add_argument("--no-bf16", action="store_true")
+    parser.add_argument("--limit", type=int, help="use only the first N training rows (smoke tests)")
+    args = parser.parse_args(argv)
+    settings = load_settings(args.config, {"model": args.model, "max_seq_length": args.max_seq_length, "n_epochs": args.n_epochs})
+    if args.no_bf16:
+        settings["bf16"] = False
+    if args.output.exists():
+        parser.error(f"{args.output} exists; choose a fresh run directory")
+    args.output.mkdir(parents=True)
+
+    import torch
+    from peft import LoraConfig, get_peft_model
+    from transformers import AutoModelForCausalLM, AutoTokenizer, Trainer, TrainingArguments, set_seed
+
+    set_seed(settings["random_seed"])
+    tok = AutoTokenizer.from_pretrained(settings["model"], revision=settings["revision"])
+    if tok.pad_token_id is None:
+        tok.pad_token = tok.eos_token
+    train_rows = read_jsonl(args.data / "sft" / "train.jsonl")
+    if args.limit:
+        train_rows = train_rows[: args.limit]
+    dev_rows = read_jsonl(args.data / "sft" / "dev.jsonl")
+    train_ds = DecisionDataset(train_rows, tok, settings["max_seq_length"])
+    dev_ds = DecisionDataset(dev_rows, tok, settings["max_seq_length"])
+    print(f"train {len(train_ds)} (+{train_ds.dropped} over max_seq_length) dev {len(dev_ds)} (+{dev_ds.dropped})")
+
+    dtype = torch.bfloat16 if settings["bf16"] and torch.cuda.is_available() else torch.float32
+    model = AutoModelForCausalLM.from_pretrained(settings["model"], revision=settings["revision"], torch_dtype=dtype)
+    if settings["gradient_checkpointing"]:
+        model.gradient_checkpointing_enable()
+        model.enable_input_require_grads()
+    lora = LoraConfig(r=settings["lora_r"], lora_alpha=settings["lora_alpha"], lora_dropout=settings["lora_dropout"],
+                      target_modules=settings["lora_trainable_modules"], task_type="CAUSAL_LM")
+    model = get_peft_model(model, lora)
+    model.print_trainable_parameters()
+
+    steps_per_epoch = max(1, math.ceil(len(train_ds) / (settings["batch_size"] * settings["gradient_accumulation_steps"])))
+    total_steps = args.max_steps if args.max_steps > 0 else int(steps_per_epoch * settings["n_epochs"])
+    eval_every = max(1, total_steps // max(1, settings["n_evals"]))
+    save_every = max(1, total_steps // max(1, settings["n_checkpoints"]))
+    targs = TrainingArguments(
+        output_dir=str(args.output / "checkpoints"), per_device_train_batch_size=settings["batch_size"],
+        per_device_eval_batch_size=settings["batch_size"], gradient_accumulation_steps=settings["gradient_accumulation_steps"],
+        num_train_epochs=settings["n_epochs"], max_steps=args.max_steps, learning_rate=settings["learning_rate"],
+        lr_scheduler_type=settings["lr_scheduler_type"], warmup_ratio=settings["warmup_ratio"],
+        weight_decay=settings["weight_decay"], max_grad_norm=settings["max_grad_norm"],
+        bf16=dtype == torch.bfloat16, logging_steps=max(1, eval_every // 4), eval_strategy="steps", eval_steps=eval_every,
+        save_strategy="steps", save_steps=save_every, save_total_limit=settings["n_checkpoints"],
+        seed=settings["random_seed"], report_to=[], remove_unused_columns=False, dataloader_num_workers=0,
+        group_by_length=False)
+    trainer = Trainer(model=model, args=targs, train_dataset=train_ds, eval_dataset=dev_ds, data_collator=collate(tok))
+    t0 = time.time()
+    result = trainer.train()
+    metrics = trainer.evaluate()
+    model.save_pretrained(str(args.output / "adapter"))
+    tok.save_pretrained(str(args.output / "adapter"))
+    if args.merge:
+        merged = model.merge_and_unload()
+        merged.save_pretrained(str(args.output / "merged"), safe_serialization=True)
+        tok.save_pretrained(str(args.output / "merged"))
+    run = {"settings": settings, "data": str(args.data), "train_rows": len(train_ds), "dev_rows": len(dev_ds),
+           "dropped_over_max": {"train": train_ds.dropped, "dev": dev_ds.dropped},
+           "train_metrics": result.metrics, "eval_metrics": metrics, "wall_seconds": time.time() - t0,
+           "world_size": int(os.environ.get("WORLD_SIZE", "1")), "cuda": torch.cuda.is_available()}
+    (args.output / "run.json").write_text(json.dumps(run, indent=2) + "\n")
+    print(json.dumps({"eval_loss": metrics.get("eval_loss"), "wall_seconds": run["wall_seconds"]}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

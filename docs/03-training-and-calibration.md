@@ -4,8 +4,9 @@ Three stages. Each has an exit metric; do not start the next until the previous 
 
 ## Stage 1: SFT baseline (reuse tev1)
 
-LoRA SFT on Qwen3.5-4B with the data from doc 2, launched through tev1's
-`examples/train_together.py` with `configs/sft-qwen3.5-4b.json`. Changes from tev1's new-v1
+LoRA SFT on Qwen3.5-4B with the data from doc 2, run with `train/train_lora.py` on your
+own GPUs or `train/train_together.py` as a Together job, both reading
+`configs/sft-qwen3.5-4b.json`. Changes from tev1's new-v1
 recipe and why:
 
 | Setting | tev1 | here | reason |
