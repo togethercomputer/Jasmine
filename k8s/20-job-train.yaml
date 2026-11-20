@@ -41,7 +41,9 @@ spec:
             - |
               rm -rf /work/code && mkdir -p /work/code && tar -xzf /src/src.tar.gz -C /work/code
               cd /work/code
+              pip uninstall -y -q torchvision torchaudio || true   # not needed; a torch upgrade leaves them incompatible and transformers imports torchvision if present
               pip install -q -e ".[train]"
+              python -c "import torch, transformers, peft; print('torch', torch.__version__, 'transformers', transformers.__version__, 'peft', peft.__version__, 'cuda', torch.cuda.is_available())"
               nvidia-smi --query-gpu=name,memory.total --format=csv
               [ "$FRESH" = "1" ] && rm -rf "/work/runs/$RUN"
               if [ "$GPUS" -gt 1 ]; then
