@@ -14,8 +14,10 @@ Dependencies: pip install -e .[train]   (torch, transformers, peft, accelerate)
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 import math
+from multiprocessing import Pool
 import os
 from pathlib import Path
 import sys
@@ -72,15 +74,34 @@ def encode(tokenizer, messages: list[dict], max_len: int) -> dict | None:
     return {"input_ids": p_ids + c_ids, "labels": [-100] * len(p_ids) + c_ids}
 
 
+_WORKER_TOK = None
+
+
+def _worker_init(model, revision):
+    global _WORKER_TOK
+    from transformers import AutoTokenizer
+    _WORKER_TOK = AutoTokenizer.from_pretrained(model, revision=revision)
+
+
+def _worker_encode(args):
+    messages, max_len = args
+    return encode(_WORKER_TOK, messages, max_len)
+
+
+def encode_rows(rows, tokenizer, max_len, model=None, revision=None, workers=1):
+    """Encode every row; with workers > 1 the Jinja rendering + tokenization is spread over processes
+    (136k rows take ~20 min on one core, ~2 min on 12)."""
+    if workers <= 1 or len(rows) < 2000:
+        return [encode(tokenizer, r["messages"], max_len) for r in rows]
+    with Pool(workers, initializer=_worker_init, initargs=(model, revision)) as pool:
+        return pool.map(_worker_encode, [(r["messages"], max_len) for r in rows], chunksize=256)
+
+
 class DecisionDataset:
-    def __init__(self, rows, tokenizer, max_len):
-        self.items, self.dropped = [], 0
-        for r in rows:
-            enc = encode(tokenizer, r["messages"], max_len)
-            if enc is None:
-                self.dropped += 1
-            else:
-                self.items.append(enc)
+    def __init__(self, rows, tokenizer, max_len, model=None, revision=None, workers=1):
+        encoded = encode_rows(rows, tokenizer, max_len, model, revision, workers)
+        self.items = [e for e in encoded if e is not None]
+        self.dropped = len(encoded) - len(self.items)
 
     def __len__(self):
         return len(self.items)
@@ -120,6 +141,7 @@ def main(argv=None) -> int:
     parser.add_argument("--no-bf16", action="store_true")
     parser.add_argument("--limit", type=int, help="use only the first N training rows (smoke tests)")
     parser.add_argument("--resume", action="store_true", help="continue from the last checkpoint in --output if one exists (preemptible nodes)")
+    parser.add_argument("--workers", type=int, default=max(1, min(16, (os.cpu_count() or 2) - 1)), help="processes for tokenization")
     args = parser.parse_args(argv)
     settings = load_settings(args.config, {"model": args.model, "max_seq_length": args.max_seq_length, "n_epochs": args.n_epochs})
     if args.no_bf16:
@@ -148,12 +170,17 @@ def main(argv=None) -> int:
     if args.limit:
         train_rows = train_rows[: args.limit]
     dev_rows = read_jsonl(args.data / "sft" / "dev.jsonl")
-    train_ds = DecisionDataset(train_rows, tok, settings["max_seq_length"])
-    dev_ds = DecisionDataset(dev_rows, tok, settings["max_seq_length"])
+    t_enc = time.time()
+    train_ds = DecisionDataset(train_rows, tok, settings["max_seq_length"], settings["model"], settings["revision"], args.workers)
+    dev_ds = DecisionDataset(dev_rows, tok, settings["max_seq_length"], settings["model"], settings["revision"], args.workers)
+    print(f"encoded in {time.time() - t_enc:.0f}s with {args.workers} workers")
     print(f"train {len(train_ds)} (+{train_ds.dropped} over max_seq_length) dev {len(dev_ds)} (+{dev_ds.dropped})")
 
     dtype = torch.bfloat16 if settings["bf16"] and torch.cuda.is_available() else torch.float32
-    model = AutoModelForCausalLM.from_pretrained(settings["model"], revision=settings["revision"], torch_dtype=dtype)
+    try:
+        model = AutoModelForCausalLM.from_pretrained(settings["model"], revision=settings["revision"], dtype=dtype)
+    except TypeError:  # transformers < 4.56 spells it torch_dtype
+        model = AutoModelForCausalLM.from_pretrained(settings["model"], revision=settings["revision"], torch_dtype=dtype)
     if settings["gradient_checkpointing"]:
         model.gradient_checkpointing_enable()
         model.enable_input_require_grads()
@@ -166,16 +193,22 @@ def main(argv=None) -> int:
     total_steps = args.max_steps if args.max_steps > 0 else int(steps_per_epoch * settings["n_epochs"])
     eval_every = max(1, total_steps // max(1, settings["n_evals"]))
     save_every = max(1, total_steps // max(1, settings["n_checkpoints"]))
-    targs = TrainingArguments(
+    targ_kwargs = dict(
         output_dir=str(args.output / "checkpoints"), per_device_train_batch_size=settings["batch_size"],
         per_device_eval_batch_size=settings["batch_size"], gradient_accumulation_steps=settings["gradient_accumulation_steps"],
         num_train_epochs=settings["n_epochs"], max_steps=args.max_steps, learning_rate=settings["learning_rate"],
-        lr_scheduler_type=settings["lr_scheduler_type"], warmup_ratio=settings["warmup_ratio"],
+        lr_scheduler_type=settings["lr_scheduler_type"],
+        warmup_steps=int(round(total_steps * settings["warmup_ratio"])),  # warmup_ratio was removed in transformers 5
         weight_decay=settings["weight_decay"], max_grad_norm=settings["max_grad_norm"],
         bf16=dtype == torch.bfloat16, logging_steps=max(1, eval_every // 4), eval_strategy="steps", eval_steps=eval_every,
         save_strategy="steps", save_steps=save_every, save_total_limit=settings["n_checkpoints"],
         seed=settings["random_seed"], report_to=[], remove_unused_columns=False, dataloader_num_workers=0,
         group_by_length=False)
+    accepted = set(inspect.signature(TrainingArguments.__init__).parameters)
+    dropped = sorted(k for k in targ_kwargs if k not in accepted)
+    if dropped:
+        print(f"warning: this transformers does not accept TrainingArguments {dropped}; dropped")
+    targs = TrainingArguments(**{k: v for k, v in targ_kwargs.items() if k in accepted})
     trainer = Trainer(model=model, args=targs, train_dataset=train_ds, eval_dataset=dev_ds, data_collator=collate(tok))
     t0 = time.time()
     result = trainer.train(resume_from_checkpoint=resume_from)
