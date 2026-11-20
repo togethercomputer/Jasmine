@@ -53,7 +53,7 @@ case "${1:-}" in
     ;;
   prefetch) run_job qdm-prefetch 05-job-prefetch.yaml "MODEL=${2:-Qwen/Qwen3.5-4B}" ;;
   data)  run_job qdm-data 10-job-data.yaml ;;
-  train) run_job qdm-train 20-job-train.yaml "RUN=${2:-qdm-4b-v0}" "GPUS=${3:-1}" "FRESH=${FRESH:-0}" "BATCH=${BATCH:-2}" "ACCUM=${ACCUM:-4}" ;;
+  train) run_job qdm-train 20-job-train.yaml "RUN=${2:-qdm-4b-v0}" "GPUS=${3:-1}" "FRESH=${FRESH:-0}" "LAUNCH_ID=$(date +%s)" "BATCH=${BATCH:-2}" "ACCUM=${ACCUM:-4}" ;;
   eval)  run_job qdm-eval 30-job-eval.yaml "RUN=${2:-qdm-4b-v0}" ;;
   serve) kubectl apply -f "$ROOT/k8s/40-serve.yaml"; $K rollout status deployment/qdm-serve ;;
   logs)  $K wait --for=condition=Ready "pod/$($K get pod -l job-name="$2" -o jsonpath='{.items[0].metadata.name}')" --timeout=600s || true

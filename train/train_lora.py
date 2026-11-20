@@ -131,7 +131,7 @@ def collate(tokenizer):
     return _collate
 
 
-STALL_SECONDS = 20 * 60  # no optimizer step for this long = hung collective; dump stacks and exit so the job retries
+STALL_SECONDS = 10 * 60  # no step/eval batch/log for this long = hung collective; dump stacks and exit so the job retries
 
 
 def install_watchdog(TrainerCallback):
@@ -148,6 +148,14 @@ def install_watchdog(TrainerCallback):
             return control
 
         def on_evaluate(self, args, state, control, **kwargs):
+            self.last = time.time()
+            return control
+
+        def on_prediction_step(self, args, state, control, **kwargs):  # the final dev eval is minutes long
+            self.last = time.time()
+            return control
+
+        def on_log(self, args, state, control, **kwargs):
             self.last = time.time()
             return control
 
@@ -250,7 +258,7 @@ def main(argv=None) -> int:
     steps_per_epoch = max(1, math.ceil(len(train_ds) / (settings["batch_size"] * settings["gradient_accumulation_steps"])))
     total_steps = args.max_steps if args.max_steps > 0 else int(steps_per_epoch * settings["n_epochs"])
     eval_every = max(1, total_steps // max(1, settings["n_evals"]))
-    save_every = max(1, min(1000, total_steps // max(1, settings["n_checkpoints"])))  # at most ~15 min of work lost on a retry
+    save_every = max(1, min(500, total_steps // max(1, settings["n_checkpoints"])))  # at most ~5 min of 8-GPU work lost on a retry
     targ_kwargs = dict(
         output_dir=str(args.output / "checkpoints"), per_device_train_batch_size=settings["batch_size"],
         per_device_eval_batch_size=settings["batch_size"], gradient_accumulation_steps=settings["gradient_accumulation_steps"],

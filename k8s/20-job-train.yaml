@@ -1,13 +1,14 @@
 # Stage 4: LoRA SFT on one GPU. Set GPUS>1 and the job uses accelerate DDP on one node.
-# backoffLimit 3 + --resume: on a preempted node the pod restarts and continues from the last
-# checkpoint under /work/runs/$RUN/checkpoints. Set FRESH=1 to discard an existing run dir.
+# backoffLimit + --resume: after a preemption or a watchdog exit the pod restarts and continues from
+# the last checkpoint under /work/runs/$RUN/checkpoints. FRESH=1 discards an existing run dir, but only
+# once per launch (LAUNCH_ID marker): a retried pod must not wipe the checkpoints it is meant to resume.
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: qdm-train
   namespace: qdm
 spec:
-  backoffLimit: 3
+  backoffLimit: 6
   ttlSecondsAfterFinished: 172800
   template:
     spec:
@@ -28,6 +29,7 @@ spec:
             - {name: CONFIG, value: configs/sft-qwen3.5-4b.json}
             - {name: GPUS, value: "1"}
             - {name: FRESH, value: "0"}
+            - {name: LAUNCH_ID, value: "0"}   # set by k8s/run.sh per launch
             - {name: BATCH, value: "2"}      # per-device; the recipe's batch 8 is reached with ACCUM
             - {name: ACCUM, value: "4"}
             - {name: PYTORCH_CUDA_ALLOC_CONF, value: expandable_segments:True}
@@ -53,7 +55,10 @@ spec:
               pip install -q causal-conv1d || echo "causal-conv1d unavailable; using the reference conv kernel"
               python -c "import torch, transformers, peft; print('torch', torch.__version__, 'transformers', transformers.__version__, 'peft', peft.__version__, 'cuda', torch.cuda.is_available())"
               nvidia-smi --query-gpu=name,memory.total --format=csv
-              [ "$FRESH" = "1" ] && rm -rf "/work/runs/$RUN"
+              if [ "$FRESH" = "1" ] && [ "$(cat "/work/runs/$RUN/.launch_id" 2>/dev/null)" != "$LAUNCH_ID" ]; then
+                echo "FRESH: discarding /work/runs/$RUN (launch $LAUNCH_ID)"; rm -rf "/work/runs/$RUN"
+              fi
+              mkdir -p "/work/runs/$RUN" && echo "$LAUNCH_ID" > "/work/runs/$RUN/.launch_id"
               if [ "$GPUS" -gt 1 ]; then
                 accelerate launch --num_processes "$GPUS" --mixed_precision bf16 train/train_lora.py \
                   --config "$CONFIG" --data "/work/$DATASET" --output "/work/runs/$RUN" --merge --resume \
