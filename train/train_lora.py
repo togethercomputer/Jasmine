@@ -141,9 +141,17 @@ def main(argv=None) -> int:
     parser.add_argument("--no-bf16", action="store_true")
     parser.add_argument("--limit", type=int, help="use only the first N training rows (smoke tests)")
     parser.add_argument("--resume", action="store_true", help="continue from the last checkpoint in --output if one exists (preemptible nodes)")
+    parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                        help="override any recipe key, e.g. --set batch_size=2 --set gradient_accumulation_steps=4")
     parser.add_argument("--workers", type=int, default=max(1, min(16, (os.cpu_count() or 2) - 1)), help="processes for tokenization")
     args = parser.parse_args(argv)
-    settings = load_settings(args.config, {"model": args.model, "max_seq_length": args.max_seq_length, "n_epochs": args.n_epochs})
+    overrides = {"model": args.model, "max_seq_length": args.max_seq_length, "n_epochs": args.n_epochs}
+    for item in args.set:
+        key, _, raw = item.partition("=")
+        if key not in DEFAULTS:
+            parser.error(f"unknown setting {key!r} in --set")
+        overrides[key] = json.loads(raw) if raw[:1] in "0123456789-[{tfn\"" and raw not in ("true", "false", "null") or raw in ("true", "false", "null") else raw
+    settings = load_settings(args.config, overrides)
     if args.no_bf16:
         settings["bf16"] = False
     resume_from = None

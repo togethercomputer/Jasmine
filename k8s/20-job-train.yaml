@@ -27,6 +27,9 @@ spec:
             - {name: CONFIG, value: configs/sft-qwen3.5-4b.json}
             - {name: GPUS, value: "1"}
             - {name: FRESH, value: "0"}
+            - {name: BATCH, value: "2"}      # per-device; the recipe's batch 8 is reached with ACCUM
+            - {name: ACCUM, value: "4"}
+            - {name: PYTORCH_CUDA_ALLOC_CONF, value: expandable_segments:True}
             - name: HF_TOKEN
               valueFrom: {secretKeyRef: {name: qdm-secrets, key: HF_TOKEN, optional: true}}
           volumeMounts:
@@ -43,13 +46,16 @@ spec:
               cd /work/code
               pip uninstall -y -q torchvision torchaudio || true   # not needed; a torch upgrade leaves them incompatible and transformers imports torchvision if present
               pip install -q -e ".[train]"
+              pip install -q flash-linear-attention || echo "flash-linear-attention unavailable; Qwen3.5 gated-delta layers will use the slower reference kernel"
               python -c "import torch, transformers, peft; print('torch', torch.__version__, 'transformers', transformers.__version__, 'peft', peft.__version__, 'cuda', torch.cuda.is_available())"
               nvidia-smi --query-gpu=name,memory.total --format=csv
               [ "$FRESH" = "1" ] && rm -rf "/work/runs/$RUN"
               if [ "$GPUS" -gt 1 ]; then
                 accelerate launch --num_processes "$GPUS" --mixed_precision bf16 train/train_lora.py \
-                  --config "$CONFIG" --data "/work/$DATASET" --output "/work/runs/$RUN" --merge --resume
+                  --config "$CONFIG" --data "/work/$DATASET" --output "/work/runs/$RUN" --merge --resume \
+                  --set "batch_size=$BATCH" --set "gradient_accumulation_steps=$ACCUM"
               else
-                python train/train_lora.py --config "$CONFIG" --data "/work/$DATASET" --output "/work/runs/$RUN" --merge --resume
+                python train/train_lora.py --config "$CONFIG" --data "/work/$DATASET" --output "/work/runs/$RUN" --merge --resume \
+                  --set "batch_size=$BATCH" --set "gradient_accumulation_steps=$ACCUM"
               fi
               echo "TRAIN OK: /work/runs/$RUN"; cat "/work/runs/$RUN/run.json"

@@ -35,6 +35,7 @@ spec:
               cd /work/code
               pip uninstall -y -q torchvision torchaudio || true   # not needed; a torch upgrade leaves them incompatible and transformers imports torchvision if present
               pip install -q -e ".[train]"
+              pip install -q flash-linear-attention || true
               python -c "import torch, transformers, peft; print('torch', torch.__version__, 'transformers', transformers.__version__, 'peft', peft.__version__, 'cuda', torch.cuda.is_available())"
               OUT="/work/outputs/$RUN"; rm -rf "$OUT"; mkdir -p "$OUT"
               M="/work/runs/$RUN/merged"; R="/work/$DATASET/records"
