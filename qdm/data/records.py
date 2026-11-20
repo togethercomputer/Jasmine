@@ -15,6 +15,15 @@ FAMILIES = ("pairwise_preference", "rubric_score", "faithfulness", "criterion_ch
 LABEL_TIERS = ("human", "rule", "llm")
 
 
+def read_jsonl(path):
+    """Yield parsed rows. Iterates file lines (newline only); never use str.splitlines on JSONL,
+    which also splits on U+2028/U+2029 and other separators that may appear inside strings."""
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.strip():
+                yield json.loads(line)
+
+
 def digest(value) -> str:
     text = value if isinstance(value, str) else json.dumps(value, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(text.encode()).hexdigest()

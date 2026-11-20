@@ -25,9 +25,9 @@ from qdm.calibration import apply_temperature, brier, ece, fit_temperature
 
 def load(path: Path) -> list[dict]:
     rows = []
-    for n, line in enumerate(path.read_text().splitlines(), 1):
-        if not line.strip():
-            continue
+    with path.open(encoding="utf-8") as f:
+        lines = [(n, l) for n, l in enumerate(f, 1) if l.strip()]
+    for n, line in lines:
         row = json.loads(line)
         for field in ("id", "labels", "gold", "probs"):
             if field not in row:

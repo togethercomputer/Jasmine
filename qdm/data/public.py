@@ -130,14 +130,20 @@ FAITHFULNESS_OPTIONS = [("yes", "Every claim in the summary is supported by the 
                         ("unknown", "The document does not contain enough information to judge.")]
 
 
+_FACTUAL = {1: "yes", 0: "no", "1": "yes", "0": "no", "yes": "yes", "no": "no", True: "yes", False: "no"}
+
+
 def xsum_factuality(rows, lock_entry, split):
+    """Upstream CSV has is_factual as 'yes'/'no'; the old HF mirror used 1/0. Both are accepted."""
     votes = defaultdict(list)
     meta = {}
     for i, row in enumerate(rows):
-        if row.get("is_factual") not in (0, 1) or not row.get("document"):
+        raw = row.get("is_factual")
+        vote = _FACTUAL.get(raw.strip().lower() if isinstance(raw, str) else raw)
+        if vote is None or not row.get("document"):
             continue
         key = (str(row["bbcid"]), row["system"], row["summary"])
-        votes[key].append("yes" if row["is_factual"] == 1 else "no")
+        votes[key].append(vote)
         meta.setdefault(key, (i, row))
     for key, vs in votes.items():
         count = Counter(vs)

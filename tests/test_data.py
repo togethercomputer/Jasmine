@@ -162,3 +162,24 @@ class SourcesTests(unittest.TestCase):
             os.environ.pop("QDM_CACHE") if old is None else os.environ.__setitem__("QDM_CACHE", old)
         for entry in lock["sources"].values():
             loader(entry)
+
+
+class LineSeparatorTests(unittest.TestCase):
+    def test_u2028_inside_state_survives_build_and_validate(self):
+        from qdm.data.records import read_jsonl
+        rec = next(iter(synthetic.policy_cases(1, "train")))
+        rec["state"] = {"policy": "line one line two   end", "case": "x"}
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "r.jsonl"
+            path.write_text(json.dumps(rec, ensure_ascii=False) + "\n", encoding="utf-8")
+            rows = list(read_jsonl(path))
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["state"]["policy"], rec["state"]["policy"])
+
+    def test_xsum_accepts_yes_no_strings(self):
+        rows = [{"bbcid": 1, "system": "s", "summary": "sum", "is_factual": "yes", "document": "doc", "worker_id": "wid_0"},
+                {"bbcid": 1, "system": "s", "summary": "sum", "is_factual": "no", "document": "doc", "worker_id": "wid_1"},
+                {"bbcid": 1, "system": "s", "summary": "sum", "is_factual": "yes", "document": "doc", "worker_id": "wid_2"}]
+        recs = list(public.xsum_factuality(rows, LOCK, "train"))
+        self.assertEqual(len(recs), 1)
+        self.assertEqual(recs[0]["answer_key"], "yes")

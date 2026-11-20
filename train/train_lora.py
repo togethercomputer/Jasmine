@@ -49,7 +49,8 @@ def load_settings(path: Path | None, overrides: dict) -> dict:
 
 
 def read_jsonl(path: Path) -> list[dict]:
-    return [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
+    with path.open(encoding="utf-8") as f:
+        return [json.loads(l) for l in f if l.strip()]
 
 
 def encode(tokenizer, messages: list[dict], max_len: int) -> dict | None:

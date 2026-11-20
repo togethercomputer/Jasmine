@@ -20,6 +20,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from qdm.contract import validate_record  # noqa: E402
+from qdm.data.records import read_jsonl  # noqa: E402
 
 
 def read_csv(path: Path) -> dict[str, str]:
@@ -38,7 +39,7 @@ def main(argv=None) -> int:
     parser.add_argument("--annotations", type=Path, nargs="+", required=True, help="two annotator CSVs, optionally a third adjudication CSV")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
-    items = {json.loads(l)["id"]: json.loads(l) for l in (args.test_dir / "items.jsonl").read_text().splitlines() if l.strip()}
+    items = {r["id"]: r for r in read_jsonl(args.test_dir / "items.jsonl")}
     sheets = [read_csv(p) for p in args.annotations]
     primary, adjud = sheets[:2], (sheets[2] if len(sheets) > 2 else {})
     agree, total, dropped = defaultdict(int), defaultdict(int), Counter()

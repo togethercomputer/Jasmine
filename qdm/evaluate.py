@@ -26,11 +26,12 @@ import time
 
 from qdm.client import TOGETHER, decide
 from qdm.contract import messages, validate_record
+from qdm.data.records import read_jsonl
 from qdm.report import summarize
 
 
 def read_records(path: Path, limit: int | None) -> list[dict]:
-    rows = [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
+    rows = list(read_jsonl(path))
     rows = [validate_record(r, require_answer=True) | {k: r[k] for k in ("family", "label_tier", "permutation_group") if k in r} for r in rows]
     if len({r["id"] for r in rows}) != len(rows):
         raise ValueError("record ids must be unique")

@@ -35,7 +35,7 @@ def _write_jsonl(path: Path, rows) -> str:
     h = hashlib.sha256()
     with path.open("w") as f:
         for row in rows:
-            line = json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n"
+            line = json.dumps(row, ensure_ascii=True, separators=(",", ":")) + "\n"  # ASCII-safe: no raw U+2028 etc.
             f.write(line)
             h.update(line.encode())
     return h.hexdigest()

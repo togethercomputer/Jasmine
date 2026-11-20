@@ -17,6 +17,8 @@ from pathlib import Path
 import statistics
 import sys
 
+from qdm.data.records import read_jsonl
+
 
 def render_row(tokenizer, messages: list[dict]) -> tuple[str, str]:
     """Prompt = chat template with generation prompt, thinking off. Completion = letter + EOS."""
@@ -41,10 +43,7 @@ def render_dir(root: Path, tokenizer, max_seq_len: int, log=print) -> dict:
             continue
         lengths, dropped, misaligned = [], 0, 0
         with (out_dir / f"{split}.jsonl").open("w") as f:
-            for line in src.read_text().splitlines():
-                if not line.strip():
-                    continue
-                row = json.loads(line)
+            for row in read_jsonl(src):
                 prompt, completion = render_row(tokenizer, row["messages"])
                 if not aligned(tokenizer, prompt, completion):
                     misaligned += 1

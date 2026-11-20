@@ -14,13 +14,13 @@ import json
 from pathlib import Path
 
 from qdm.contract import ContractError, validate_record
-from qdm.data.records import FAMILIES, LABEL_TIERS, state_key
+from qdm.data.records import FAMILIES, LABEL_TIERS, read_jsonl, state_key
 
 
 def _read(path: Path):
     if not path.is_file():
         return []
-    return [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
+    return list(read_jsonl(path))
 
 
 def validate_dataset(root: Path, max_errors: int = 50) -> dict:

@@ -35,7 +35,9 @@ def make_tiny_model(dataset: Path, out: Path):
 
     specials = ["<|endoftext|>", "<|im_start|>", "<|im_end|>", "<think>", "</think>"]
     texts = []
-    for line in (dataset / "sft" / "train.jsonl").read_text().splitlines():
+    for line in (dataset / "sft" / "train.jsonl").read_text(encoding="utf-8").split("\n"):
+        if not line.strip():
+            continue
         for m in json.loads(line)["messages"]:
             texts.append(m["content"])
     bpe = Tokenizer(models.BPE(unk_token="<|endoftext|>"))

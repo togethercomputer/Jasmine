@@ -19,7 +19,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from qdm.data.records import rng_for  # noqa: E402
+from qdm.data.records import read_jsonl, rng_for  # noqa: E402
 
 
 def main(argv=None) -> int:
@@ -30,7 +30,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.output.exists():
         parser.error(f"{args.output} exists; the test set is frozen once drawn")
-    rows = [json.loads(l) for l in (args.dataset / "records" / "test_frame.jsonl").read_text().splitlines() if l.strip()]
+    rows = list(read_jsonl(args.dataset / "records" / "test_frame.jsonl"))
     by_family = defaultdict(list)
     for r in rows:
         by_family[r["family"]].append(r)
