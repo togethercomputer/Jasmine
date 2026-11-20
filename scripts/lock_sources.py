@@ -17,7 +17,16 @@ import argparse
 import json
 import sys
 
-from qdm.data.sources import LOCK_PATH, load_lock
+from qdm.data.sources import LOCK_PATH, load_lock, loader
+
+
+def github_head_sha(entry: dict) -> str:
+    import json as _json
+    import urllib.request
+    g = entry["github"]
+    url = f"https://api.github.com/repos/{g['owner']}/{g['repo']}/commits?path={g['path']}&per_page=1"
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "quality-decision-model"}), timeout=60) as r:
+        return _json.load(r)[0]["sha"]
 
 
 def main(argv=None) -> int:
@@ -32,7 +41,7 @@ def main(argv=None) -> int:
     for name, src in lock["sources"].items():
         if src.get("revision") and not args.refresh:
             continue
-        sha = api.dataset_info(src["repo"]).sha
+        sha = github_head_sha(src) if loader(src) == "github_csv" else api.dataset_info(src["repo"]).sha
         print(f"{name}: {src['repo']} @ {sha}")
         src["revision"] = sha
         changed += 1

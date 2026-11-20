@@ -9,10 +9,12 @@ is reachable and rewrites the lock. Builders refuse to run on an unpinned lock u
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCK_PATH = ROOT / "sources.lock.json"
+LOADERS = ("hf_dataset", "github_csv")
 
 
 def load_lock(path: Path = LOCK_PATH) -> dict:
@@ -27,7 +29,21 @@ def unpinned(lock: dict) -> list[str]:
 
 
 def cache_dir(root: Path = ROOT) -> Path:
-    return root / ".cache" / "sources"
+    """QDM_CACHE if set (keep it outside the checkout on shared storage), else <root>/.cache/sources."""
+    env = os.environ.get("QDM_CACHE")
+    return Path(env) / "sources" if env else root / ".cache" / "sources"
+
+
+def loader(entry: dict) -> str:
+    kind = entry.get("loader", "hf_dataset")
+    if kind not in LOADERS:
+        raise ValueError(f"unknown loader {kind}")
+    return kind
+
+
+def github_raw_url(entry: dict) -> str:
+    g = entry["github"]
+    return f"https://raw.githubusercontent.com/{g['owner']}/{g['repo']}/{entry['revision']}/{g['path']}"
 
 
 def source_path(name: str, split: str, root: Path = ROOT) -> Path:

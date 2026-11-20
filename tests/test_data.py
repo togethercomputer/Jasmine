@@ -144,3 +144,21 @@ class BuildTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SourcesTests(unittest.TestCase):
+    def test_cache_dir_from_env_and_github_url(self):
+        import os
+        from qdm.data.sources import cache_dir, github_raw_url, load_lock, loader
+        lock = load_lock()
+        xs = lock["sources"]["xsum_factuality"]
+        self.assertEqual(loader(xs), "github_csv")
+        self.assertTrue(github_raw_url(dict(xs, revision="abc")).endswith("/abc/factuality_annotations_xsum_summaries.csv"))
+        old = os.environ.get("QDM_CACHE")
+        os.environ["QDM_CACHE"] = "/x"
+        try:
+            self.assertEqual(str(cache_dir()), "/x/sources")
+        finally:
+            os.environ.pop("QDM_CACHE") if old is None else os.environ.__setitem__("QDM_CACHE", old)
+        for entry in lock["sources"].values():
+            loader(entry)
