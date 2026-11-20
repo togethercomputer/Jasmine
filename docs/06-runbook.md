@@ -147,6 +147,15 @@ What the first real run on Together Cloud taught (2 nodes × 8 H100 80 GB, VAST 
   with a printed warning.
 - **Tokenization.** 136k rows took ~20 min on one core; the trainer now encodes in a process
   pool (~30 s on 16 cores).
+- **DDP hangs.** Two 8-GPU runs stalled in `backward()` with 0% GPU, at steps 6517 and 6699
+  (~1h45m in); the second began minutes after the cluster's other preemptible node was
+  reclaimed and every cluster service was rescheduled onto the training node. No NCCL
+  timeout fired. The trainer's watchdog (`STALL_SECONDS`, 10 min, fed by step, eval-batch,
+  log and save events) dumps all stacks and exits 3, the Job retries, and `--resume` picks
+  up the last checkpoint (every 500 steps). `kill -USR1 <pid>` dumps stacks on demand.
+- **FRESH is per launch, not per pod.** The first retry after a watchdog exit wiped the run
+  dir, checkpoints included, because `FRESH=1` was a plain pod env var. `k8s/run.sh` now
+  stamps a `LAUNCH_ID` and the pod wipes only when `/work/runs/$RUN/.launch_id` differs.
 
 The PVC holds the HF cache (~11 GB for the 4B base), the raw source cache, the dataset,
 checkpoints (4 × adapter), the merged model (~8 GB), and outputs.
