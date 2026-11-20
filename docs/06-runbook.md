@@ -124,6 +124,29 @@ alongside `runs/<run>/run.json`: that is the run record. Re-run `setup` after an
 so the ConfigMap carries the new tarball. Job names are fixed; re-running a stage deletes the
 previous Job of that name first, and its outputs on the PVC are replaced.
 
-Memory per stage: the 4B at 8k tokens, LoRA r16, batch 8 fits an 80 GB card. For a B200 or
-H200 you can raise `batch_size` to 16 in the config. The PVC holds the HF cache (~8 GB for
-the 4B base), the dataset, checkpoints (4 × adapter), the merged model (~8 GB), and outputs.
+What the first real run on Together Cloud taught (2 nodes × 8 H100 80 GB, VAST storage):
+
+- **Memory.** Per-device batch 8 ran out of memory on the first step: the fp32 logits over the
+  full sequence for 8 × ~3.4k tokens × 150k vocab are ~17 GB on their own. The job now runs
+  per-device batch 2 (`BATCH`) and reaches the recipe's batch through `ACCUM` and GPUs
+  (effective batch = GPUS × BATCH × ACCUM). `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`
+  is set. A cleaner fix is a custom loss that keeps only the last few positions' logits.
+- **Throughput.** One H100 at batch 2 × accum 4: ~1.9 s/step, 34k steps, ~18 h. Eight GPUs
+  with DDP at batch 2 × accum 1 (effective 16): ~1.4 steps/s, 17k steps, ~3.3 h. Run with
+  `FRESH=1 BATCH=2 ACCUM=1 k8s/run.sh train qdm-4b-v0 8`.
+- **Kernels.** Qwen3.5 has gated-delta linear-attention layers. `flash-linear-attention`
+  installs from PyPI and is used automatically. `causal-conv1d` needs a wheel matching the
+  image's torch/CUDA pair and fell back to the reference kernel; the job tolerates that.
+- **Hub rate limits.** 8 ranks × 16 tokenizer workers all asked huggingface.co for the chat
+  template and were rate-limited. GPU jobs now run with `HF_HUB_OFFLINE=1` against the
+  prefetched cache, and tokenizer workers are divided by `WORLD_SIZE`.
+- **Image drift.** The `pytorch` image ships Python 3.11, an old `jinja2`, and a torchvision
+  that breaks once pip upgrades torch. The jobs uninstall torchvision/torchaudio, the package
+  allows Python 3.11, and `jinja2>=3.1.6` is pinned. transformers 5 removed `warmup_ratio`
+  and `group_by_length`; the trainer passes warmup as steps and drops unknown arguments
+  with a printed warning.
+- **Tokenization.** 136k rows took ~20 min on one core; the trainer now encodes in a process
+  pool (~30 s on 16 cores).
+
+The PVC holds the HF cache (~11 GB for the 4B base), the raw source cache, the dataset,
+checkpoints (4 × adapter), the merged model (~8 GB), and outputs.
