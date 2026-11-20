@@ -1,5 +1,5 @@
 {
-  "_comment": "Training budgets per source (train split). dev gets dev_ratio of each budget from the source's own dev split (or generated for synthetic). test_frame is the pool the frozen human-labeled test is sampled from (docs/04-evaluation.md); it is never trained on.",
+  "_comment": "Training budgets per source. Public records from every upstream split are pooled and assigned to train/dev/test_frame by a hash of group_id (test_frame_fraction first, then dev_ratio); upstream splits are not trusted because some repeat documents across them. dev takes dev_ratio of each budget; test_frame is the pool the frozen human-labeled test is sampled from and is never trained on.",
   "dev_ratio": 0.06,
   "test_frame_fraction_of_train_pool": 0.04,
   "test_frame_per_family": 500,

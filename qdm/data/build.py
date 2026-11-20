@@ -41,10 +41,18 @@ def _write_jsonl(path: Path, rows) -> str:
     return h.hexdigest()
 
 
-def _assign_pool_split(record: dict, test_fraction: float) -> str:
-    """train-pool records go to train or test_frame by group hash, so groups never straddle."""
+def _assign_split(record: dict, dev_fraction: float, test_fraction: float) -> str:
+    """Every public record is placed by a hash of its group_id, so a group never straddles splits.
+
+    Upstream train/validation splits are not trusted: BoolQ, for one, repeats passages across its
+    own splits, which would leak a document from our train into our dev.
+    """
     frac = int(digest(f"split:{record['group_id']}")[:8], 16) / 0xFFFFFFFF
-    return "test_frame" if frac < test_fraction else "train"
+    if frac < test_fraction:
+        return "test_frame"
+    if frac < test_fraction + dev_fraction:
+        return "dev"
+    return "train"
 
 
 def convert_public(lock: dict, root: Path, strict: bool, log) -> dict[str, dict[str, list[dict]]]:
@@ -86,14 +94,14 @@ def build(output: Path, mix: dict, lock: dict, root: Path = ROOT, strict: bool =
 
     for name, per_split in convert_public(lock, root, strict, log).items():
         budget = budgets.get(name, 0)
-        if "train" in per_split:
-            by = defaultdict(list)
-            for r in per_split["train"]:
-                by[_assign_pool_split(r, test_frac)].append(r)
-            pools["train"] += balanced_take(by["train"], budget, f"take:{name}:train")
-            pools["test_frame"] += balanced_take(by["test_frame"], mix["test_frame_per_family"], f"take:{name}:test_frame")
-        if "dev" in per_split:
-            pools["dev"] += balanced_take(per_split["dev"], max(1, int(budget * dev_ratio)), f"take:{name}:dev")
+        by = defaultdict(list)
+        for records in per_split.values():          # upstream splits are pooled, then re-split by group hash
+            for r in records:
+                by[_assign_split(r, dev_ratio, test_frac)].append(r)
+        pools["train"] += balanced_take(by["train"], budget, f"take:{name}:train")
+        pools["dev"] += balanced_take(by["dev"], max(1, int(budget * dev_ratio)), f"take:{name}:dev")
+        pools["test_frame"] += balanced_take(by["test_frame"], mix["test_frame_per_family"], f"take:{name}:test_frame")
+        log(f"{name}: pooled {sum(len(v) for v in by.values())} -> train {len(by['train'])} dev {len(by['dev'])} test_frame {len(by['test_frame'])} by group hash")
 
     for name, gen in synthetic.GENERATORS.items():
         budget = int(budgets.get(name, 0) * synthetic_scale)

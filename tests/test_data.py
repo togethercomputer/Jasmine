@@ -183,3 +183,19 @@ class LineSeparatorTests(unittest.TestCase):
         recs = list(public.xsum_factuality(rows, LOCK, "train"))
         self.assertEqual(len(recs), 1)
         self.assertEqual(recs[0]["answer_key"], "yes")
+
+
+class SplitAssignmentTests(unittest.TestCase):
+    def test_public_groups_never_straddle_even_when_upstream_splits_overlap(self):
+        import unittest.mock as mock
+        from qdm.data import build as b
+        rows = [{"passage": f"passage {i % 20}", "question": f"q{i}?", "answer": i % 2 == 0} for i in range(200)]
+        lock = {"schema": 1, "tokenizer": {}, "sources": {"boolq": {"repo": "google/boolq", "revision": "r", "splits": {"train": "train", "dev": "validation"}}}}
+        per_split = {"train": list(public.boolq(rows[:150], lock["sources"]["boolq"], "train")),
+                     "dev": list(public.boolq(rows[150:], lock["sources"]["boolq"], "dev"))}
+        mix = {"dev_ratio": 0.2, "test_frame_fraction_of_train_pool": 0.1, "test_frame_per_family": 10,
+               "budgets": {"boolq": 100}, "augment": {"inject_fraction": 0, "permute_fraction": 0, "distract_fraction": 0}}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(b, "convert_public", return_value={"boolq": per_split}):
+            manifest = b.build(Path(d) / "ds", mix, lock, log=lambda *_: None)
+            self.assertTrue(validate_dataset(Path(d) / "ds")["ok"])
+            self.assertGreater(manifest["splits"]["dev"]["count"], 0)
