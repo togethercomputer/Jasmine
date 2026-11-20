@@ -4,15 +4,18 @@ metadata:
   name: qdm
 ---
 # One shared workspace for every stage: /work/data, /work/runs, /work/outputs, /work/hf (model cache).
-# ReadWriteOnce is enough because stages run one at a time; switch to ReadWriteMany if your
-# storage class supports it and you want eval to run while serving is up.
+# On Together Cloud the dynamic classes are the VAST ones (shared-tcp / shared-rdma): shared
+# filesystem, ReadWriteMany, expandable. The cluster default (vast-static) has no provisioner
+# and would leave the claim Pending. On another cluster set storageClassName to a dynamic
+# class; ReadWriteOnce is enough if stages run one at a time.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: qdm-work
   namespace: qdm
 spec:
-  accessModes: ["ReadWriteOnce"]
+  storageClassName: shared-tcp
+  accessModes: ["ReadWriteMany"]
   resources:
     requests:
       storage: 300Gi

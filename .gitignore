@@ -2,9 +2,9 @@ __pycache__/
 *.pyc
 .venv/
 .env
-data/
-outputs/
-runs/
+/data/
+/outputs/
+/runs/
 .cache/
 *.egg-info/
 dist/
