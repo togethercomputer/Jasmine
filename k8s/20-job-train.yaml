@@ -1,11 +1,13 @@
 # Stage 4: LoRA SFT on one GPU. Set GPUS>1 and the job uses accelerate DDP on one node.
+# backoffLimit 3 + --resume: on a preempted node the pod restarts and continues from the last
+# checkpoint under /work/runs/$RUN/checkpoints. Set FRESH=1 to discard an existing run dir.
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: qdm-train
   namespace: qdm
 spec:
-  backoffLimit: 0
+  backoffLimit: 3
   ttlSecondsAfterFinished: 172800
   template:
     spec:
@@ -24,6 +26,7 @@ spec:
             - {name: RUN, value: qdm-4b-v0}
             - {name: CONFIG, value: configs/sft-qwen3.5-4b.json}
             - {name: GPUS, value: "1"}
+            - {name: FRESH, value: "0"}
             - name: HF_TOKEN
               valueFrom: {secretKeyRef: {name: qdm-secrets, key: HF_TOKEN, optional: true}}
           volumeMounts:
@@ -40,11 +43,11 @@ spec:
               cd /work/code
               pip install -q -e ".[train]"
               nvidia-smi --query-gpu=name,memory.total --format=csv
-              rm -rf "/work/runs/$RUN"
+              [ "$FRESH" = "1" ] && rm -rf "/work/runs/$RUN"
               if [ "$GPUS" -gt 1 ]; then
                 accelerate launch --num_processes "$GPUS" --mixed_precision bf16 train/train_lora.py \
-                  --config "$CONFIG" --data "/work/$DATASET" --output "/work/runs/$RUN" --merge
+                  --config "$CONFIG" --data "/work/$DATASET" --output "/work/runs/$RUN" --merge --resume
               else
-                python train/train_lora.py --config "$CONFIG" --data "/work/$DATASET" --output "/work/runs/$RUN" --merge
+                python train/train_lora.py --config "$CONFIG" --data "/work/$DATASET" --output "/work/runs/$RUN" --merge --resume
               fi
               echo "TRAIN OK: /work/runs/$RUN"; cat "/work/runs/$RUN/run.json"

@@ -118,13 +118,22 @@ def main(argv=None) -> int:
     parser.add_argument("--merge", action="store_true", help="also save merged full weights for serving")
     parser.add_argument("--no-bf16", action="store_true")
     parser.add_argument("--limit", type=int, help="use only the first N training rows (smoke tests)")
+    parser.add_argument("--resume", action="store_true", help="continue from the last checkpoint in --output if one exists (preemptible nodes)")
     args = parser.parse_args(argv)
     settings = load_settings(args.config, {"model": args.model, "max_seq_length": args.max_seq_length, "n_epochs": args.n_epochs})
     if args.no_bf16:
         settings["bf16"] = False
+    resume_from = None
     if args.output.exists():
-        parser.error(f"{args.output} exists; choose a fresh run directory")
-    args.output.mkdir(parents=True)
+        ckpts = sorted((args.output / "checkpoints").glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[-1])) if (args.output / "checkpoints").is_dir() else []
+        if not args.resume:
+            parser.error(f"{args.output} exists; choose a fresh run directory or pass --resume")
+        if ckpts:
+            resume_from = str(ckpts[-1])
+            print(f"resuming from {resume_from}")
+        else:
+            print(f"{args.output} exists but has no checkpoint; starting fresh")
+    args.output.mkdir(parents=True, exist_ok=True)
 
     import torch
     from peft import LoraConfig, get_peft_model
@@ -168,7 +177,7 @@ def main(argv=None) -> int:
         group_by_length=False)
     trainer = Trainer(model=model, args=targs, train_dataset=train_ds, eval_dataset=dev_ds, data_collator=collate(tok))
     t0 = time.time()
-    result = trainer.train()
+    result = trainer.train(resume_from_checkpoint=resume_from)
     metrics = trainer.evaluate()
     model.save_pretrained(str(args.output / "adapter"))
     tok.save_pretrained(str(args.output / "adapter"))
@@ -179,7 +188,8 @@ def main(argv=None) -> int:
     run = {"settings": settings, "data": str(args.data), "train_rows": len(train_ds), "dev_rows": len(dev_ds),
            "dropped_over_max": {"train": train_ds.dropped, "dev": dev_ds.dropped},
            "train_metrics": result.metrics, "eval_metrics": metrics, "wall_seconds": time.time() - t0,
-           "world_size": int(os.environ.get("WORLD_SIZE", "1")), "cuda": torch.cuda.is_available()}
+           "world_size": int(os.environ.get("WORLD_SIZE", "1")), "cuda": torch.cuda.is_available(),
+           "resumed_from": resume_from}
     (args.output / "run.json").write_text(json.dumps(run, indent=2) + "\n")
     print(json.dumps({"eval_loss": metrics.get("eval_loss"), "wall_seconds": run["wall_seconds"]}))
     return 0

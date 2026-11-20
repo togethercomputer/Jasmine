@@ -4,8 +4,10 @@
 # ConfigMap tarball of this checkout, so no registry or image build is needed.
 #
 #   k8s/run.sh setup                 # namespace, PVC, code ConfigMap (re-run after code changes)
+#   k8s/run.sh prefetch [MODEL]      # download the base model into the shared HF cache (CPU)
 #   k8s/run.sh data                  # lock + fetch + build + render + test frame     (CPU)
-#   k8s/run.sh train [RUN] [GPUS]    # LoRA SFT                                       (GPU)
+#   k8s/run.sh train [RUN] [GPUS]    # LoRA SFT; resumes from checkpoints after preemption (GPU)
+#   FRESH=1 k8s/run.sh train [RUN]   # discard an existing run directory first
 #   k8s/run.sh eval  [RUN]           # evaluate, calibrate, report                    (GPU)
 #   k8s/run.sh serve                 # vLLM deployment + service                      (GPU)
 #   k8s/run.sh logs <job>            # follow a job's logs
@@ -45,8 +47,9 @@ case "${1:-}" in
     ship_code
     $K get nodes -o custom-columns=NAME:.metadata.name,GPU:.status.allocatable.nvidia\\.com/gpu,TYPE:.metadata.labels.nvidia\\.com/gpu\\.product 2>/dev/null || true
     ;;
+  prefetch) run_job qdm-prefetch 05-job-prefetch.yaml "MODEL=${2:-Qwen/Qwen3.5-4B}" ;;
   data)  run_job qdm-data 10-job-data.yaml ;;
-  train) run_job qdm-train 20-job-train.yaml "RUN=${2:-qdm-4b-v0}" "GPUS=${3:-1}" ;;
+  train) run_job qdm-train 20-job-train.yaml "RUN=${2:-qdm-4b-v0}" "GPUS=${3:-1}" "FRESH=${FRESH:-0}" ;;
   eval)  run_job qdm-eval 30-job-eval.yaml "RUN=${2:-qdm-4b-v0}" ;;
   serve) kubectl apply -f "$ROOT/k8s/40-serve.yaml"; $K rollout status deployment/qdm-serve ;;
   logs)  $K wait --for=condition=Ready "pod/$($K get pod -l job-name="$2" -o jsonpath='{.items[0].metadata.name}')" --timeout=600s || true
@@ -63,5 +66,5 @@ case "${1:-}" in
     $K delete pod "$POD" --wait=false
     ;;
   port-forward) $K port-forward svc/qdm-serve 8000:8000 ;;
-  *) sed -n '2,14p' "$0"; exit 2 ;;
+  *) sed -n '2,17p' "$0"; exit 2 ;;
 esac
