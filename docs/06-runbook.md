@@ -153,6 +153,9 @@ What the first real run on Together Cloud taught (2 nodes × 8 H100 80 GB, VAST 
   timeout fired. The trainer's watchdog (`STALL_SECONDS`, 10 min, fed by step, eval-batch,
   log and save events) dumps all stacks and exits 3, the Job retries, and `--resume` picks
   up the last checkpoint (every 500 steps). `kill -USR1 <pid>` dumps stacks on demand.
+- **Preemption is routine.** The test cluster reclaimed the training node four times in one
+  3.5 h run (roughly hourly). Each retry resumed from the last 500-step checkpoint and lost
+  about 15 min (pod setup plus the unsaved steps); `backoffLimit` is 20 for that reason.
 - **FRESH is per launch, not per pod.** The first retry after a watchdog exit wiped the run
   dir, checkpoints included, because `FRESH=1` was a plain pod env var. `k8s/run.sh` now
   stamps a `LAUNCH_ID` and the pod wipes only when `/work/runs/$RUN/.launch_id` differs.
