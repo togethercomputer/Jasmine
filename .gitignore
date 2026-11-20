@@ -8,3 +8,6 @@ runs/
 .cache/
 *.egg-info/
 dist/
+kubeconfig*
+*.kubeconfig
+*kubeconfig*.yaml

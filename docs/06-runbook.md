@@ -98,3 +98,32 @@ the Qwen side (doc 4).
 | `runs/<name>/{adapter,merged,run.json}` | evaluation, serving |
 | `outputs/<v>/temperatures.json` | client and serving layer |
 | `outputs/<v>/*/report.json` | the write-up |
+
+## On a Kubernetes GPU cluster (Together Cloud or any cluster with the NVIDIA device plugin)
+
+`k8s/` runs the same stages as Jobs on one shared PVC. The code is shipped as a ConfigMap
+tarball of the checkout, so there is no image to build and no registry to push to; each job
+installs the package into a stock `pytorch` or `python` image at start.
+
+```bash
+export KUBECONFIG=~/path/to/kubeconfig.yaml      # never commit this file
+export HF_TOKEN=...                               # optional, only for gated sources
+k8s/run.sh setup        # namespace qdm, 300Gi PVC, code ConfigMap; prints GPU nodes
+k8s/run.sh data         # CPU job: lock, fetch, build --strict, render, sample test frame
+k8s/run.sh logs qdm-data
+k8s/run.sh train qdm-4b-v0 1      # GPU job; second arg = GPUs on one node (accelerate DDP)
+k8s/run.sh logs qdm-train
+k8s/run.sh eval qdm-4b-v0        # GPU job: dev eval, temperatures, test_frame eval, report
+k8s/run.sh pull qdm-4b-v0        # copies outputs/, run.json, and the pinned sources.lock.json here
+k8s/run.sh serve && k8s/run.sh port-forward   # vLLM on localhost:8000
+python -m qdm.client examples/faithfulness-noul.json --base-url http://localhost:8000/v1 --model qdm-4b-v0 --temperatures outputs/qdm-4b-v0/temperatures.json
+```
+
+After `pull`, commit `sources.lock.json` (now pinned to commit shas) and `outputs/<run>/report.json`
+alongside `runs/<run>/run.json`: that is the run record. Re-run `setup` after any code change
+so the ConfigMap carries the new tarball. Job names are fixed; re-running a stage deletes the
+previous Job of that name first, and its outputs on the PVC are replaced.
+
+Memory per stage: the 4B at 8k tokens, LoRA r16, batch 8 fits an 80 GB card. For a B200 or
+H200 you can raise `batch_size` to 16 in the config. The PVC holds the HF cache (~8 GB for
+the 4B base), the dataset, checkpoints (4 × adapter), the merged model (~8 GB), and outputs.

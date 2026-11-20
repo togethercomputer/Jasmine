@@ -1,0 +1,50 @@
+# Stage 4: LoRA SFT on one GPU. Set GPUS>1 and the job uses accelerate DDP on one node.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: qdm-train
+  namespace: qdm
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 172800
+  template:
+    spec:
+      restartPolicy: Never
+      volumes:
+        - {name: work, persistentVolumeClaim: {claimName: qdm-work}}
+        - {name: src, configMap: {name: qdm-src}}
+        - {name: shm, emptyDir: {medium: Memory, sizeLimit: 32Gi}}
+      containers:
+        - name: train
+          image: pytorch/pytorch:2.5.1-cuda12.4-cudnn9-devel
+          workingDir: /work
+          env:
+            - {name: HF_HOME, value: /work/hf}
+            - {name: DATASET, value: data/v1}
+            - {name: RUN, value: qdm-4b-v0}
+            - {name: CONFIG, value: configs/sft-qwen3.5-4b.json}
+            - {name: GPUS, value: "1"}
+            - name: HF_TOKEN
+              valueFrom: {secretKeyRef: {name: qdm-secrets, key: HF_TOKEN, optional: true}}
+          volumeMounts:
+            - {name: work, mountPath: /work}
+            - {name: src, mountPath: /src}
+            - {name: shm, mountPath: /dev/shm}
+          resources:
+            requests: {cpu: "8", memory: 64Gi, nvidia.com/gpu: 1}
+            limits: {cpu: "16", memory: 128Gi, nvidia.com/gpu: 1}
+          command: ["bash", "-ceu"]
+          args:
+            - |
+              rm -rf /work/code && mkdir -p /work/code && tar -xzf /src/src.tar.gz -C /work/code
+              cd /work/code
+              pip install -q -e ".[train]"
+              nvidia-smi --query-gpu=name,memory.total --format=csv
+              rm -rf "/work/runs/$RUN"
+              if [ "$GPUS" -gt 1 ]; then
+                accelerate launch --num_processes "$GPUS" --mixed_precision bf16 train/train_lora.py \
+                  --config "$CONFIG" --data "/work/$DATASET" --output "/work/runs/$RUN" --merge
+              else
+                python train/train_lora.py --config "$CONFIG" --data "/work/$DATASET" --output "/work/runs/$RUN" --merge
+              fi
+              echo "TRAIN OK: /work/runs/$RUN"; cat "/work/runs/$RUN/run.json"

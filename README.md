@@ -19,6 +19,7 @@ on CPU with a toy model in CI.
 | LoRA trainer with completion-only loss (`train/train_lora.py`) and Together launcher | done, smoke-tested on CPU | **GPUs** (or a Together job) |
 | Evaluator (local logits or any OpenAI-compatible endpoint), calibration, report | done, tested | |
 | vLLM serving script, client | done | a trained model |
+| Kubernetes stages (`k8s/`): data, train, eval Jobs on one PVC, vLLM Deployment, driver script | done, manifests validated; not yet run against a cluster | a kubeconfig; `k8s/run.sh setup` |
 | Frozen human test: sampler, annotation guide, label importer with agreement | done | two annotators, ~2–3k items |
 | RL for calibrated decisions (stage 3) | deliberately not started | an outcome signal that is not a per-example label |
 
@@ -63,6 +64,7 @@ fresh human-labeled test. The plan and the reasoning are in `docs/01` through `0
 | `train/train_lora.py`, `train/train_together.py` | local LoRA SFT; Together fine-tuning job |
 | `scripts/` | lock, fetch, build, validate, sample test frame, import labels, smoke e2e |
 | `serve/` | vLLM launch script and serving notes |
+| `k8s/` | namespace + PVC, data/train/eval Jobs, vLLM Deployment + Service, `run.sh` driver |
 | `schemas/`, `examples/` | record schema; score, noul, and pairwise example records |
 | `tests/` | contract, probabilities, calibration, report, data layer, trainer masking, endpoint client |
 
