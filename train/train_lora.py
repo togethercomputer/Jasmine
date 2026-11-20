@@ -14,13 +14,16 @@ Dependencies: pip install -e .[train]   (torch, transformers, peft, accelerate)
 from __future__ import annotations
 
 import argparse
+import faulthandler
 import inspect
 import json
 import math
 from multiprocessing import Pool
 import os
 from pathlib import Path
+import signal
 import sys
+import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -128,6 +131,48 @@ def collate(tokenizer):
     return _collate
 
 
+STALL_SECONDS = 20 * 60  # no optimizer step for this long = hung collective; dump stacks and exit so the job retries
+
+
+def install_watchdog(TrainerCallback):
+    """Heartbeat callback + thread. A DDP hang (0% GPU, ranks spinning) otherwise lasts forever:
+    the first real run sat at step 6517 for six hours with no checkpoint. SIGUSR1 dumps stacks on demand."""
+    faulthandler.register(signal.SIGUSR1, all_threads=True)
+
+    class Heartbeat(TrainerCallback):
+        def __init__(self):
+            self.last, self.step = time.time(), 0
+
+        def on_step_end(self, args, state, control, **kwargs):
+            self.last, self.step = time.time(), state.global_step
+            return control
+
+        def on_evaluate(self, args, state, control, **kwargs):
+            self.last = time.time()
+            return control
+
+        def on_save(self, args, state, control, **kwargs):
+            self.last = time.time()
+            if state.is_world_process_zero:
+                print(f"saved checkpoint at step {state.global_step}", flush=True)
+            return control
+
+    hb = Heartbeat()
+
+    def watch():
+        while True:
+            time.sleep(60)
+            idle = time.time() - hb.last
+            if idle > STALL_SECONDS:
+                sys.stderr.write(f"\nWATCHDOG: no step for {idle:.0f}s after step {hb.step}; dumping stacks and exiting 3\n")
+                faulthandler.dump_traceback(all_threads=True)
+                sys.stderr.flush()
+                os._exit(3)
+
+    threading.Thread(target=watch, daemon=True).start()
+    return hb
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", type=Path)
@@ -170,7 +215,7 @@ def main(argv=None) -> int:
 
     import torch
     from peft import LoraConfig, get_peft_model
-    from transformers import AutoModelForCausalLM, AutoTokenizer, Trainer, TrainingArguments, set_seed
+    from transformers import AutoModelForCausalLM, AutoTokenizer, Trainer, TrainerCallback, TrainingArguments, set_seed
 
     set_seed(settings["random_seed"])
     tok = AutoTokenizer.from_pretrained(settings["model"], revision=settings["revision"])
@@ -192,7 +237,10 @@ def main(argv=None) -> int:
     except TypeError:  # transformers < 4.56 spells it torch_dtype
         model = AutoModelForCausalLM.from_pretrained(settings["model"], revision=settings["revision"], torch_dtype=dtype)
     if settings["gradient_checkpointing"]:
-        model.gradient_checkpointing_enable()
+        try:  # non-reentrant checkpointing is the supported combination with PEFT + DDP
+            model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+        except TypeError:
+            model.gradient_checkpointing_enable()
         model.enable_input_require_grads()
     lora = LoraConfig(r=settings["lora_r"], lora_alpha=settings["lora_alpha"], lora_dropout=settings["lora_dropout"],
                       target_modules=settings["lora_trainable_modules"], task_type="CAUSAL_LM")
@@ -202,7 +250,7 @@ def main(argv=None) -> int:
     steps_per_epoch = max(1, math.ceil(len(train_ds) / (settings["batch_size"] * settings["gradient_accumulation_steps"])))
     total_steps = args.max_steps if args.max_steps > 0 else int(steps_per_epoch * settings["n_epochs"])
     eval_every = max(1, total_steps // max(1, settings["n_evals"]))
-    save_every = max(1, total_steps // max(1, settings["n_checkpoints"]))
+    save_every = max(1, min(1000, total_steps // max(1, settings["n_checkpoints"])))  # at most ~15 min of work lost on a retry
     targ_kwargs = dict(
         output_dir=str(args.output / "checkpoints"), per_device_train_batch_size=settings["batch_size"],
         per_device_eval_batch_size=settings["batch_size"], gradient_accumulation_steps=settings["gradient_accumulation_steps"],
@@ -213,13 +261,19 @@ def main(argv=None) -> int:
         bf16=dtype == torch.bfloat16, logging_steps=max(1, eval_every // 4), eval_strategy="steps", eval_steps=eval_every,
         save_strategy="steps", save_steps=save_every, save_total_limit=settings["n_checkpoints"],
         seed=settings["random_seed"], report_to=[], remove_unused_columns=False, dataloader_num_workers=0,
-        group_by_length=False)
+        group_by_length=False, ddp_timeout=900, save_on_each_node=False,
+        # every LoRA parameter is used on every step; find_unused_parameters=True (the Trainer's default with
+        # gradient checkpointing) is a known cause of silent DDP hangs and stalled the first 8-GPU run
+        ddp_find_unused_parameters=False)
     accepted = set(inspect.signature(TrainingArguments.__init__).parameters)
     dropped = sorted(k for k in targ_kwargs if k not in accepted)
     if dropped:
         print(f"warning: this transformers does not accept TrainingArguments {dropped}; dropped")
     targs = TrainingArguments(**{k: v for k, v in targ_kwargs.items() if k in accepted})
-    trainer = Trainer(model=model, args=targs, train_dataset=train_ds, eval_dataset=dev_ds, data_collator=collate(tok))
+    heartbeat = install_watchdog(TrainerCallback)
+    trainer = Trainer(model=model, args=targs, train_dataset=train_ds, eval_dataset=dev_ds, data_collator=collate(tok),
+                      callbacks=[heartbeat])
+    print(f"steps {total_steps}, eval every {eval_every}, save every {save_every}, checkpoints -> {targs.output_dir}", flush=True)
     t0 = time.time()
     result = trainer.train(resume_from_checkpoint=resume_from)
     metrics = trainer.evaluate()

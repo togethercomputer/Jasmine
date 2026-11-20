@@ -31,6 +31,8 @@ spec:
             - {name: BATCH, value: "2"}      # per-device; the recipe's batch 8 is reached with ACCUM
             - {name: ACCUM, value: "4"}
             - {name: PYTORCH_CUDA_ALLOC_CONF, value: expandable_segments:True}
+            - {name: TORCH_NCCL_ASYNC_ERROR_HANDLING, value: "1"}   # a hung collective raises instead of spinning forever
+            - {name: NCCL_DEBUG, value: WARN}
             - name: HF_TOKEN
               valueFrom: {secretKeyRef: {name: qdm-secrets, key: HF_TOKEN, optional: true}}
           volumeMounts:
