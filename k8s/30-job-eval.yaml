@@ -19,6 +19,7 @@ spec:
           workingDir: /work
           env:
             - {name: HF_HOME, value: /work/hf}
+            - {name: HF_HUB_OFFLINE, value: "1"}   # base model is prefetched; no Hub calls (8 ranks x N workers got rate-limited)
             - {name: DATASET, value: data/v1}
             - {name: RUN, value: qdm-4b-v0}
             - {name: TEST_SPLIT, value: test_frame}   # switch to "test" once human labels are imported

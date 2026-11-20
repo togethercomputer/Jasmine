@@ -143,7 +143,9 @@ def main(argv=None) -> int:
     parser.add_argument("--resume", action="store_true", help="continue from the last checkpoint in --output if one exists (preemptible nodes)")
     parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
                         help="override any recipe key, e.g. --set batch_size=2 --set gradient_accumulation_steps=4")
-    parser.add_argument("--workers", type=int, default=max(1, min(16, (os.cpu_count() or 2) - 1)), help="processes for tokenization")
+    parser.add_argument("--workers", type=int,
+                        default=max(1, min(16, (os.cpu_count() or 2) - 1) // int(os.environ.get("WORLD_SIZE", "1"))),
+                        help="tokenization processes per rank (default: CPUs shared across DDP ranks)")
     args = parser.parse_args(argv)
     overrides = {"model": args.model, "max_seq_length": args.max_seq_length, "n_epochs": args.n_epochs}
     for item in args.set:
