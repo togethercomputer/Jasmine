@@ -84,8 +84,11 @@ python -m qdm.evaluate --provider endpoint --base-url http://localhost:8000/v1 -
 
 The served and local numbers must agree; a gap means the regex constraint, the thinking
 flag, or `top_logprobs` differs between the server and the contract. For the paired Jev
-comparison, run tev1's `evaluation/public-third-party/run.py` protocol with this model as
-the Qwen side (doc 4).
+comparison, `k8s/run.sh serve && k8s/run.sh compare <run>` runs tev1's
+`evaluation/public-third-party` protocol (`scripts/paired_jev.py`) through the served model;
+`k8s/run.sh pull` brings `outputs/<run>/paired-jev/` back. vLLM spells the regex constraint
+as `structured_outputs`, so the client and evaluator take `--dialect vllm` there (prompt bytes
+and sampling are identical).
 
 ## What each artifact is for
 

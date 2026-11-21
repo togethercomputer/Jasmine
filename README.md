@@ -45,6 +45,24 @@ over-confident, which is the expected SFT outcome; calibration fixes it to ECE 0
 synthetic families are saturated and should be made harder or down-weighted in the next mix.
 Training loss 0.138, dev loss 0.270 at the end of epoch 2.
 
+### Paired against Jev on tev1's public third-party suites
+
+Same frozen inputs and Jev 1.13 answers that tev1 published (`evaluation/public-third-party`),
+our model served by vLLM through the same letter-under-regex wrapper. Full report:
+`outputs/qdm-4b-v0/paired-jev/README.md`.
+
+| Suite | N | Ours | Jev | Δ | McNemar p | tev1's Qwen 4B |
+|---|---:|---:|---:|---:|---:|---:|
+| phishing | 2,000 | 56.9% | 62.9% | −6.0 pp | 3e−8 | 50.6% |
+| tool_risk | 60 | 90.0% | 93.3% | −3.3 pp | 0.63 | 93.3% |
+| ticket_routing | 27 | 100% | 100% | 0 | 1 | 96.3% |
+
+Phishing recall 15.2% vs Jev's 42.7% (tev1's Qwen: 1.3%); false positives 1.4% vs 16.8%.
+Jev is better calibrated on phishing (ECE 0.15 vs our 0.27 after temperature) and tied
+elsewhere. Reading: routing is at ceiling for both; tool risk is within noise at n=60; the real
+gap is phishing, a family our data mix does not contain, where Jev trades four times the recall
+for twelve times the false-positive rate. Nothing in these suites was used for training or tuning.
+
 What is still a judgment call, not code: which decision families matter most for your
 product (the budgets in `configs/data-mix.json` are a proposal), and whether probabilities are
 a v1 requirement. Both are listed in `docs/05-cost-and-timeline.md`.
