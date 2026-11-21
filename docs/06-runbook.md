@@ -164,7 +164,7 @@ What the first real run on Together Cloud taught (2 nodes × 8 H100 80 GB, VAST 
   stamps a `LAUNCH_ID` and the pod wipes only when `/work/runs/$RUN/.launch_id` differs.
 
 The run that produced `outputs/qdm-4b-v0/report.json`: four node preemptions and one
-watchdog exit across ~6 h of wall clock for ~45 min of 8-GPU compute (`train_runtime` in
+watchdog exit across ~6 h of wall clock for about 4.7 h of 8-GPU training (`train_runtime` in
 `run.json` covers only the last resumed segment). Eval on one GPU took 11 min.
 
 **Together Storage Accelerator.** Clusters that run TSA expose a caching proxy as the `tsa`

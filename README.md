@@ -23,7 +23,7 @@ on CPU with a toy model in CI.
 | Frozen human test: sampler, annotation guide, label importer with agreement | done | two annotators, ~2–3k items |
 | RL for calibrated decisions (stage 3) | deliberately not started | an outcome signal that is not a per-example label |
 
-### First run: `qdm-4b-v0` (Qwen3.5-4B, LoRA r16, 2 epochs, 8×H100, ~45 min of GPU time)
+### First run: `qdm-4b-v0` (Qwen3.5-4B, LoRA r16, 2 epochs, 8×H100; about 4.7 h of 8-GPU training over 6 h of wall clock with four preemptions)
 
 Held-out `test_frame` (4,360 decisions; model-labeled sources, not the frozen human set),
 after per-kind temperature scaling fitted on dev. Full numbers: `outputs/qdm-4b-v0/report.json`.
