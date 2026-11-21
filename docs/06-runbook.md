@@ -167,5 +167,15 @@ The run that produced `outputs/qdm-4b-v0/report.json`: four node preemptions and
 watchdog exit across ~6 h of wall clock for ~45 min of 8-GPU compute (`train_runtime` in
 `run.json` covers only the last resumed segment). Eval on one GPU took 11 min.
 
+**Together Storage Accelerator.** Clusters that run TSA expose a caching proxy as the `tsa`
+Service; `HF_ENDPOINT=http://tsa.tsa.svc.cluster.local:18080/huggingface` makes every
+huggingface_hub and datasets download go through the node-local NVMe cache (one origin fetch
+per cluster, served even when huggingface.co is throttled). `k8s/run.sh prefetch` and `data`
+probe that route (`k8s/run.sh tsa-check`) and use it when it answers, otherwise huggingface.co
+with a printed warning. Training, eval and serving read the PVC's HF cache offline and are
+unaffected. On the test cluster the route answered HTTP 500 (the proxy's default S3 backend has
+no credentials: "get credentials: failed to refresh cached credentials, no EC2 IMDS"), so the
+jobs fell back; once the platform side is fixed nothing here changes.
+
 The PVC holds the HF cache (~11 GB for the 4B base), the raw source cache, the dataset,
 checkpoints (4 × adapter), the merged model (~8 GB), and outputs.

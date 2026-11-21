@@ -19,6 +19,7 @@ spec:
           workingDir: /work
           env:
             - {name: HF_HOME, value: /work/hf}
+            - {name: HF_ENDPOINT, value: "https://huggingface.co"}   # k8s/run.sh points this at Together Storage Accelerator when its HF route is healthy
             - {name: QDM_CACHE, value: /work/cache}
             - {name: DATASET, value: data/v1}
             - {name: TOKENIZER, value: Qwen/Qwen3.5-4B}
