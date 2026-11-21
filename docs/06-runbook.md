@@ -160,5 +160,9 @@ What the first real run on Together Cloud taught (2 nodes × 8 H100 80 GB, VAST 
   dir, checkpoints included, because `FRESH=1` was a plain pod env var. `k8s/run.sh` now
   stamps a `LAUNCH_ID` and the pod wipes only when `/work/runs/$RUN/.launch_id` differs.
 
+The run that produced `outputs/qdm-4b-v0/report.json`: four node preemptions and one
+watchdog exit across ~6 h of wall clock for ~45 min of 8-GPU compute (`train_runtime` in
+`run.json` covers only the last resumed segment). Eval on one GPU took 11 min.
+
 The PVC holds the HF cache (~11 GB for the 4B base), the raw source cache, the dataset,
 checkpoints (4 × adapter), the merged model (~8 GB), and outputs.

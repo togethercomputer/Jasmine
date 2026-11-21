@@ -16,12 +16,34 @@ on CPU with a toy model in CI.
 | Synthetic rule-labeled families: policies with missing facts, checkable constraints, tool-call defects | done, deterministic | |
 | Adversarial augmentation: injection, permutation, distractors | done | |
 | Build → validate → render pipeline with manifests and split isolation | done, runs offline | tokenizer download for the token audit |
-| LoRA trainer with completion-only loss (`train/train_lora.py`) and Together launcher | done, smoke-tested on CPU | **GPUs** (or a Together job) |
+| LoRA trainer with completion-only loss (`train/train_lora.py`) and Together launcher | done; first 4B run trained on 8×H100 (`runs/qdm-4b-v0/run.json`) | |
 | Evaluator (local logits or any OpenAI-compatible endpoint), calibration, report | done, tested | |
-| vLLM serving script, client | done | a trained model |
-| Kubernetes stages (`k8s/`): data, train, eval Jobs on one PVC, vLLM Deployment, driver script | done, manifests validated; not yet run against a cluster | a kubeconfig; `k8s/run.sh setup` |
+| vLLM serving script, client | done | serving the merged model on the PVC (`k8s/run.sh serve`) |
+| Kubernetes stages (`k8s/`): data, train, eval Jobs on one PVC, vLLM Deployment, driver script | done; data, train and eval ran end to end on Together Cloud | |
 | Frozen human test: sampler, annotation guide, label importer with agreement | done | two annotators, ~2–3k items |
 | RL for calibrated decisions (stage 3) | deliberately not started | an outcome signal that is not a per-example label |
+
+### First run: `qdm-4b-v0` (Qwen3.5-4B, LoRA r16, 2 epochs, 8×H100, ~45 min of GPU time)
+
+Held-out `test_frame` (4,360 decisions; model-labeled sources, not the frozen human set),
+after per-kind temperature scaling fitted on dev. Full numbers: `outputs/qdm-4b-v0/report.json`.
+
+| Family | n | Accuracy | ECE raw → calibrated | Brier |
+|---|---:|---:|---:|---:|
+| policy_routing (synthetic, possible-worlds) | 970 | 0.979 | 0.015 → 0.006 | 0.031 |
+| criterion_check (MultiNLI, BoolQ, synthetic constraints) | 880 | 0.948 | 0.033 → 0.013 | 0.077 |
+| tool_call (synthetic defects) | 437 | 1.000 | 0.000 → 0.000 | 0.000 |
+| faithfulness (XSum) | 573 | 0.885 | 0.070 → 0.023 | 0.176 |
+| pairwise_preference (hh-rlhf, UltraFeedback) | 1,188 | 0.690 | 0.148 → 0.049 | 0.392 |
+| rubric_score (HelpSteer2, 0–4) | 312 | 0.407 exact, 0.865 within one | 0.253 → 0.050 | 0.686 |
+| **all** | 4,360 | 0.843 | 0.077 → 0.022 | 0.201 |
+
+Reading it: the model is confidently right on checkable decisions and honestly uncertain on
+taste (pairwise preference sits near the human agreement ceiling of those sources; rubric scores
+land within one bucket 87% of the time). Temperatures of 1.6–2.6 say the raw model is
+over-confident, which is the expected SFT outcome; calibration fixes it to ECE 0.02. The
+synthetic families are saturated and should be made harder or down-weighted in the next mix.
+Training loss 0.138, dev loss 0.270 at the end of epoch 2.
 
 What is still a judgment call, not code: which decision families matter most for your
 product (the budgets in `configs/data-mix.json` are a proposal), and whether probabilities are

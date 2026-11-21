@@ -56,6 +56,42 @@ def _scored(rows: list[dict], temps: dict[str, float] | None) -> list[dict]:
     return out
 
 
+def _by(rows: list[dict], field: str) -> dict:
+    """Accuracy, ECE and Brier per value of `field` (kind, or the source family of the record)."""
+    groups = defaultdict(list)
+    for r in rows:
+        groups[r.get(field) or "unknown"].append(r)
+    out = {}
+    for key, v in sorted(groups.items()):
+        valid = [r for r in v if r["valid"]]
+        out[key] = {
+            "n": len(v),
+            "accuracy": sum(1 for r in valid if max(r["probs"], key=r["probs"].get) == r["gold"]) / len(v),
+            "ece": ece(valid) if valid else 0.0,
+            "brier": sum(brier(r["probs"], r["labels"], r["gold"]) for r in valid) / len(valid) if valid else 0.0,
+        }
+    return out
+
+
+def _score_metrics(rows: list[dict]) -> dict | None:
+    """For score decisions whose option keys are numbers: how far the argmax and the
+    probability-weighted expected score sit from the gold bucket. Exact-bucket accuracy
+    undersells an ordinal task where neighbouring buckets are near-ties for annotators too."""
+    try:
+        pairs = [({k: float(v) for k, v in r["answer_key_by_label"].items()}, r) for r in rows]
+    except (TypeError, ValueError):
+        return None
+    abs_err, within_one, exp_err = [], 0, []
+    for keys, r in pairs:
+        gold = keys[r["gold"]]
+        pred = keys[max(r["probs"], key=r["probs"].get)]
+        abs_err.append(abs(pred - gold))
+        within_one += abs(pred - gold) <= 1
+        exp_err.append(abs(sum(keys[l] * p for l, p in r["probs"].items() if l in keys) - gold))
+    n = len(pairs)
+    return {"n": n, "within_one": within_one / n, "mae_argmax": sum(abs_err) / n, "mae_expected": sum(exp_err) / n}
+
+
 def summarize(rows: list[dict]) -> dict:
     rows = [{"kind": "choice", "valid": True, **r} for r in rows]
     valid = [r for r in rows if r["valid"]]
@@ -68,12 +104,12 @@ def summarize(rows: list[dict]) -> dict:
         "ece": ece(valid) if valid else 0.0,
         "brier": sum(brier(r["probs"], r["labels"], r["gold"]) for r in valid) / len(valid) if valid else 0.0,
     }
-    by_kind = defaultdict(list)
-    for r in rows:
-        by_kind[r["kind"]].append(r)
-    summary["by_kind"] = {k: {"n": len(v), "accuracy": sum(1 for r in v if r["valid"] and max(r["probs"], key=r["probs"].get) == r["gold"]) / len(v),
-                              "ece": ece([r for r in v if r["valid"]]) if any(r["valid"] for r in v) else 0.0}
-                          for k, v in sorted(by_kind.items())}
+    summary["by_kind"] = _by(rows, "kind")
+    scores = [r for r in valid if r["kind"] == "score" and r.get("answer_key_by_label")]
+    if scores:
+        summary["score"] = _score_metrics(scores)
+    if any(r.get("family") for r in rows):
+        summary["by_family"] = _by(rows, "family")
     groups = defaultdict(list)
     for r in valid:
         if r.get("permutation_group") and r.get("answer_key_by_label"):

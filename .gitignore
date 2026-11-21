@@ -3,8 +3,15 @@ __pycache__/
 .venv/
 .env
 /data/
-/outputs/
-/runs/
+/outputs/*
+!/outputs/*/
+/outputs/*/*
+!/outputs/*/report.json
+!/outputs/*/temperatures.json
+/runs/*
+!/runs/*/
+/runs/*/*
+!/runs/*/run.json
 .cache/
 *.egg-info/
 dist/

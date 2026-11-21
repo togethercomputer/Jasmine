@@ -3,13 +3,13 @@
   "note": "revision null = unpinned. Run `python scripts/lock_sources.py` with Hugging Face reachable to pin commit shas, then commit this file. Licenses are recorded metadata, not a redistribution decision; see docs/02-data-recipe.md.",
   "tokenizer": {
     "repo": "Qwen/Qwen3.5-4B",
-    "revision": null,
+    "revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
     "note": "Used only to render prompts and count tokens. The training base model must use the same template."
   },
   "sources": {
     "helpsteer2": {
       "repo": "nvidia/HelpSteer2",
-      "revision": null,
+      "revision": "990b2711a36180dd19d9c94b8627844866f8982a",
       "config": null,
       "splits": {
         "train": "train",
@@ -33,7 +33,7 @@
     },
     "hh_rlhf": {
       "repo": "Anthropic/hh-rlhf",
-      "revision": null,
+      "revision": "09be8c5bbc57cb3887f3a9732ad6aa7ec602a1fa",
       "config": null,
       "splits": {
         "train": "train",
@@ -51,7 +51,7 @@
     },
     "ultrafeedback_binarized": {
       "repo": "HuggingFaceH4/ultrafeedback_binarized",
-      "revision": null,
+      "revision": "3949bf5f8c17c394422ccfab0c31ea9c20bdeb85",
       "config": null,
       "splits": {
         "train": "train_prefs",
@@ -72,7 +72,7 @@
     },
     "xsum_factuality": {
       "repo": "google-research-datasets/xsum_hallucination_annotations",
-      "revision": null,
+      "revision": "4abdbb2c807cb93c1df1188a1992d20a55cdcc34",
       "loader": "github_csv",
       "github": {
         "owner": "google-research-datasets",
@@ -98,7 +98,7 @@
     },
     "xsum": {
       "repo": "EdinburghNLP/xsum",
-      "revision": null,
+      "revision": "7d4d486c2f8ef850b1a11aead99b894ff3dd7da9",
       "config": null,
       "splits": {
         "all": "train+validation+test"
@@ -116,7 +116,7 @@
     },
     "multi_nli": {
       "repo": "nyu-mll/multi_nli",
-      "revision": null,
+      "revision": "da70db2af9d09693783c3320c4249840212ee221",
       "config": null,
       "splits": {
         "train": "train",
@@ -135,7 +135,7 @@
     },
     "boolq": {
       "repo": "google/boolq",
-      "revision": null,
+      "revision": "35b264d03638db9f4ce671b711558bf7ff0f80d5",
       "config": null,
       "splits": {
         "train": "train",
@@ -154,7 +154,7 @@
     },
     "banking77": {
       "repo": "PolyAI/banking77",
-      "revision": null,
+      "revision": "1846984189f2bc0ac51c6fc3a600fa9e1714e0c6",
       "config": null,
       "splits": {
         "train": "train",
