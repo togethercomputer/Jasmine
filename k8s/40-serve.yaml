@@ -16,9 +16,10 @@ spec:
       containers:
         - name: vllm
           image: vllm/vllm-openai:latest
-          args: ["--model", "/work/runs/qdm-4b-v0/merged", "--served-model-name", "qdm-4b-v0",
+          # structured output backend is auto (xgrammar) in current vLLM; the old --guided-decoding-backend flag is gone
+          args: ["/work/runs/qdm-4b-v0/merged", "--served-model-name", "qdm-4b-v0",
                  "--max-model-len", "8192", "--enable-prefix-caching", "--max-logprobs", "24",
-                 "--guided-decoding-backend", "xgrammar", "--dtype", "bfloat16", "--port", "8000"]
+                 "--dtype", "bfloat16", "--port", "8000"]
           ports: [{containerPort: 8000}]
           volumeMounts:
             - {name: work, mountPath: /work, readOnly: true}

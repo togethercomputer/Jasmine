@@ -20,6 +20,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 import time
@@ -50,11 +51,11 @@ def result_row(rec: dict, probs: dict | None, pred: str | None, latency_ms: floa
     return row
 
 
-def run_endpoint(records, model, base_url, concurrency) -> list[dict]:
+def run_endpoint(records, model, base_url, concurrency, dialect: str = "together") -> list[dict]:
     def one(rec):
         t0 = time.monotonic()
         try:
-            out = decide(rec, model, base_url)
+            out = decide(rec, model, base_url, dialect=dialect)
             return result_row(rec, out["probs"], out["label"], (time.monotonic() - t0) * 1000)
         except Exception as exc:  # noqa: BLE001 - every failure must land in the results file
             return result_row(rec, None, None, (time.monotonic() - t0) * 1000, f"{type(exc).__name__}: {str(exc)[:200]}")
@@ -115,6 +116,7 @@ def main(argv=None) -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--concurrency", type=int, default=8)
+    parser.add_argument("--dialect", choices=("together", "vllm"), default=os.environ.get("QDM_DIALECT", "together"), help="endpoint: regex-constraint spelling")
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--max-len", type=int, default=8192)
     args = parser.parse_args(argv)
@@ -123,7 +125,7 @@ def main(argv=None) -> int:
     records = read_records(args.records, args.limit)
     t0 = time.monotonic()
     if args.provider == "endpoint":
-        rows = run_endpoint(records, args.model, args.base_url, args.concurrency)
+        rows = run_endpoint(records, args.model, args.base_url, args.concurrency, args.dialect)
     else:
         rows = run_local(records, args.model, args.adapter, args.batch_size, args.max_len)
     args.output.mkdir(parents=True)

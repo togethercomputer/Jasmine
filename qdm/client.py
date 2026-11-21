@@ -24,9 +24,10 @@ TOGETHER = "https://api.together.ai/v1"
 
 
 def decide(record: dict, model: str, base_url: str = TOGETHER, api_key: str | None = None,
-           temperatures: dict | None = None, timeout: float = 60.0, extra_body: dict | None = None) -> dict:
+           temperatures: dict | None = None, timeout: float = 60.0, extra_body: dict | None = None,
+           dialect: str | None = None) -> dict:
     rec = validate_record(record)
-    body = request_body(rec, model)
+    body = request_body(rec, model, dialect=dialect or os.environ.get("QDM_DIALECT", "together"))
     if extra_body:
         body.update(extra_body)
     headers = {"Content-Type": "application/json", "User-Agent": "quality-decision-model/0.1"}
@@ -55,6 +56,8 @@ def main(argv=None) -> int:
     parser.add_argument("record", type=Path)
     parser.add_argument("--model", default=os.environ.get("QDM_MODEL") or os.environ.get("TOGETHER_MODEL"))
     parser.add_argument("--base-url", default=os.environ.get("QDM_BASE_URL", TOGETHER))
+    parser.add_argument("--dialect", choices=("together", "vllm"), default=os.environ.get("QDM_DIALECT", "together"),
+                        help="how the server spells the regex constraint (vLLM: structured_outputs)")
     parser.add_argument("--temperatures", type=Path, help="temperatures.json from qdm.calibrate")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
@@ -66,7 +69,7 @@ def main(argv=None) -> int:
         return 0
     temps = json.loads(args.temperatures.read_text())["temperatures"] if args.temperatures else None
     try:
-        print(json.dumps(decide(record, args.model, args.base_url, temperatures=temps)))
+        print(json.dumps(decide(record, args.model, args.base_url, temperatures=temps, dialect=args.dialect)))
     except urllib.error.HTTPError as exc:
         print(f"HTTP {exc.code}: {exc.read()[:500]!r}", file=sys.stderr)
         return 1

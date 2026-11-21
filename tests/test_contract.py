@@ -67,6 +67,16 @@ class ContractTests(unittest.TestCase):
         del rec["answer"]
         self.assertEqual(len(messages(rec)), 2)
 
+    def test_request_body_vllm_dialect_spells_the_regex_differently_only(self):
+        together = request_body(GOOD, "m")
+        vllm = request_body(GOOD, "m", dialect="vllm")
+        self.assertEqual(vllm["structured_outputs"], {"regex": together["response_format"]["pattern"]})
+        self.assertNotIn("response_format", vllm)
+        self.assertEqual({k: v for k, v in together.items() if k != "response_format"},
+                         {k: v for k, v in vllm.items() if k != "structured_outputs"})
+        with self.assertRaises(ContractError):
+            request_body(GOOD, "m", dialect="openai")
+
     def test_request_body_defaults(self):
         body = request_body(GOOD, "together/Tev1-4B-experimental")
         self.assertEqual(body["temperature"], 0)

@@ -8,6 +8,11 @@ __pycache__/
 /outputs/*/*
 !/outputs/*/report.json
 !/outputs/*/temperatures.json
+!/outputs/*/paired-jev/
+/outputs/*/paired-jev/*
+!/outputs/*/paired-jev/report.json
+!/outputs/*/paired-jev/README.md
+!/outputs/*/paired-jev/results.jsonl
 /runs/*
 !/runs/*/
 /runs/*/*
@@ -18,3 +23,5 @@ dist/
 kubeconfig*
 *.kubeconfig
 *kubeconfig*.yaml
+/evaluation/public-third-party/inputs.json
+/evaluation/public-third-party/jev.jsonl

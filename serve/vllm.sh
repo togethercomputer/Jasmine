@@ -16,7 +16,7 @@ ADAPTER="${3:-}"
 PORT="${PORT:-8000}"
 MAX_LEN="${MAX_LEN:-8192}"
 ARGS=(vllm serve "$MODEL" --served-model-name "$NAME" --port "$PORT" --max-model-len "$MAX_LEN"
-      --enable-prefix-caching --max-logprobs 24 --guided-decoding-backend xgrammar --dtype bfloat16)
+      --enable-prefix-caching --max-logprobs 24 --dtype bfloat16)   # structured outputs: vLLM's default backend
 if [[ -n "$ADAPTER" ]]; then
   ARGS+=(--enable-lora --lora-modules "$NAME=$ADAPTER" --max-lora-rank 64)
 fi
