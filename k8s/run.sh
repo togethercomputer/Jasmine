@@ -13,6 +13,7 @@
 #   k8s/run.sh eval  [RUN]           # evaluate, calibrate, report                    (GPU)
 #   k8s/run.sh serve                 # vLLM deployment + service                      (GPU)
 #   k8s/run.sh compare [RUN]         # paired Jev comparison through the served model  (CPU)
+#   k8s/run.sh export RUN owner/name # push adapter + merged weights to a Hugging Face repo (private unless PRIVATE=0)
 #   k8s/run.sh logs <job>            # follow a job's logs
 #   k8s/run.sh pull [RUN]            # copy outputs/, run.json, and the pinned lock back here
 #   k8s/run.sh port-forward          # localhost:8000 -> qdm-serve
@@ -88,6 +89,7 @@ case "${1:-}" in
   eval)  run_job qdm-eval 30-job-eval.yaml "RUN=${2:-qdm-4b-v0}" ;;
   serve) kubectl apply -f "$ROOT/k8s/40-serve.yaml"; $K rollout status deployment/qdm-serve ;;
   compare) run_job qdm-compare 35-job-compare.yaml "RUN=${2:-qdm-4b-v0}" ;;
+  export) run_job qdm-export 50-job-export.yaml "RUN=${2:-qdm-4b-v0}" "HF_REPO=${3:?usage: k8s/run.sh export RUN owner/name}" "PRIVATE=${PRIVATE:-1}" ;;
   logs)  $K wait --for=condition=Ready "pod/$($K get pod -l job-name="$2" -o jsonpath='{.items[0].metadata.name}')" --timeout=600s || true
          $K logs -f "job/$2" ;;
   pull)

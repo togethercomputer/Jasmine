@@ -122,6 +122,11 @@ k8s/run.sh serve && k8s/run.sh port-forward   # vLLM on localhost:8000
 python -m qdm.client examples/faithfulness-noul.json --base-url http://localhost:8000/v1 --model qdm-4b-v0 --temperatures outputs/qdm-4b-v0/temperatures.json
 ```
 
+**Export before anything else.** Weights live only on the cluster volume until
+`HF_TOKEN=... k8s/run.sh setup && k8s/run.sh export <run> <owner/name>` copies the adapter and
+merged model to a Hugging Face repo (private by default). The first run's cluster was torn down
+before its weights were exported; do this as soon as training finishes.
+
 After `pull`, commit `sources.lock.json` (now pinned to commit shas) and `outputs/<run>/report.json`
 alongside `runs/<run>/run.json`: that is the run record. Re-run `setup` after any code change
 so the ConfigMap carries the new tarball. Job names are fixed; re-running a stage deletes the
