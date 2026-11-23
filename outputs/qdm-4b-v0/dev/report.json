@@ -1,0 +1,35 @@
+{
+  "provider": "local",
+  "model": "/work/runs/qdm-4b-v0/merged",
+  "adapter": null,
+  "records": "/work/data/v1/records/dev.jsonl",
+  "records_sha256": "a694f856da4b704911f47efcece97da7e0dc2c666288fe42aa6913ac9a28e108",
+  "n": 8091,
+  "errors": 0,
+  "wall_seconds": 494.7,
+  "summary": {
+    "n": 8091,
+    "valid_rate": 1.0,
+    "accuracy": 0.7875417130144605,
+    "mean_confidence": 0.883083054223324,
+    "ece": 0.09554134120886353,
+    "brier": 0.2925044615432068,
+    "by_kind": {
+      "choice": {
+        "n": 4509,
+        "accuracy": 0.8081614548680417,
+        "ece": 0.0854034107760914
+      },
+      "noul": {
+        "n": 2367,
+        "accuracy": 0.9522602450359104,
+        "ece": 0.02661256912039663
+      },
+      "score": {
+        "n": 1215,
+        "accuracy": 0.39012345679012345,
+        "ece": 0.2701818032274521
+      }
+    }
+  }
+}

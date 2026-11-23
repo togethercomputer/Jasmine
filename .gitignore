@@ -8,6 +8,8 @@ __pycache__/
 /outputs/*/*
 !/outputs/*/report.json
 !/outputs/*/temperatures.json
+!/outputs/*/dev/
+!/outputs/*/test_frame/
 !/outputs/*/paired-jev/
 /outputs/*/paired-jev/*
 !/outputs/*/paired-jev/report.json
