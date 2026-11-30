@@ -6,9 +6,9 @@
 #   k8s/run.sh setup                 # namespace, PVC, code ConfigMap (re-run after code changes)
 #   PV=<retained pv> k8s/run.sh setup    # bind the workspace to an existing retained volume (survives the cluster)
 #   R2_ENDPOINT=.. R2_BUCKET=.. AWS_ACCESS_KEY_ID=.. AWS_SECRET_ACCESS_KEY=.. k8s/run.sh setup   # qdm-r2 secret: final weights go to R2
-#   k8s/run.sh tsa-check             # is Together Storage Accelerator's HF route healthy? (prefetch/data use it when so)
+#   k8s/run.sh tsa-check             # is Together Storage Accelerator's Hugging Face backend serving? (prefetch pulls through it when so)
 #   k8s/run.sh events                # record node preemption and pod events to the volume (keeps them past the 1 h event TTL)
-#   k8s/run.sh prefetch [MODEL]      # download the base model into the shared HF cache (CPU)
+#   k8s/run.sh prefetch [MODEL]      # base model into the shared HF cache, through TSA when available (CPU)
 #   k8s/run.sh data                  # lock + fetch + build + render + test frame     (CPU)
 #   k8s/run.sh train [RUN] [GPUS]    # LoRA SFT; resumes from checkpoints after preemption (GPU)
 #   FRESH=1 BATCH=2 ACCUM=1 k8s/run.sh train RUN 8   # discard an existing run dir; 8-GPU DDP, per-device batch 2
@@ -34,32 +34,32 @@ ship_code() {
   echo "code shipped: $(cd "$ROOT" && git rev-parse --short HEAD)"
 }
 
-# Together Storage Accelerator (TSA): an S3/HF caching proxy on every GPU node, reached through the
-# `tsa` Service. Pointing HF_ENDPOINT at its /huggingface route makes huggingface_hub and datasets
-# pull model and dataset files from the cluster's NVMe cache after the first fetch, and keeps them
-# served when huggingface.co is slow, rate-limited or down. Set HF_ENDPOINT yourself to override;
-# when the route is unhealthy the jobs fall back to huggingface.co and say so.
-TSA_HF="${TSA_HF:-http://tsa.tsa.svc.cluster.local:18080/huggingface}"
+# Together Storage Accelerator (TSA): a caching proxy on every GPU node, reached through the `tsa`
+# Service. Its Hugging Face backend (enabled with -hf-endpoint on the proxy) serves the Hub's API and
+# file bytes at the service root, cached on the cluster's NVMe. Its responses carry no ETag, which the
+# stock huggingface_hub and datasets clients require, so the prefetch stage pulls the base model with
+# scripts/tsa_pull.py (which verifies sha256 instead) and the data stage keeps using the Hub directly.
+# R2 objects are read through TSA at $TSA/r2/<bucket>/<key>; the export step verifies uploads that way.
+TSA="${TSA:-http://tsa.tsa.svc.cluster.local:18080}"
 
-tsa_check() {  # prints the endpoint to use on stdout; diagnostics on stderr
-  if [[ -n "${HF_ENDPOINT:-}" ]]; then echo "$HF_ENDPOINT"; return; fi
+tsa_check() {  # prints the accelerator's HF endpoint when it is healthy, else nothing; diagnostics on stderr
   if ! kubectl -n tsa get svc tsa >/dev/null 2>&1; then
-    echo "TSA: no tsa/tsa Service on this cluster; using huggingface.co" >&2; echo "https://huggingface.co"; return
+    echo "TSA: no tsa/tsa Service on this cluster; using huggingface.co" >&2; return
   fi
   local out
   out="$($K run "tsa-check-$RANDOM" --rm -i --restart=Never --image=python:3.12-slim --quiet --command -- python3 -c "
-import urllib.request, sys, time
-url = '$TSA_HF/Qwen/Qwen3.5-4B/resolve/main/config.json'
+import urllib.request, time, json
+url = '$TSA/api/models/Qwen/Qwen3.5-4B'
 t0 = time.monotonic()
 try:
     with urllib.request.urlopen(url, timeout=30) as r:
-        n = len(r.read()); print(f'OK {r.status} {n} bytes in {time.monotonic()-t0:.2f}s from {url}')
+        sha = json.load(r)['sha']; print(f'OK {r.status} commit {sha[:12]} in {time.monotonic()-t0:.2f}s from {url}')
 except Exception as e:
-    body = getattr(e, 'read', lambda: b'')()[:300].decode(errors='replace').replace(chr(10), ' ')
+    body = getattr(e, 'read', lambda: b'')()[:200].decode(errors='replace').replace(chr(10), ' ')
     print(f'FAIL {type(e).__name__}: {e} {body}')
 " 2>/dev/null | grep -E '^(OK|FAIL)' || echo "FAIL probe pod did not run")"
   echo "TSA: $out" >&2
-  if [[ "$out" == OK* ]]; then echo "$TSA_HF"; else echo "TSA: falling back to huggingface.co" >&2; echo "https://huggingface.co"; fi
+  if [[ "$out" == OK* ]]; then echo "$TSA"; else echo "TSA: Hugging Face backend not serving (is -hf-endpoint set on the proxy?); using huggingface.co" >&2; fi
 }
 
 run_job() {  # name file [ENV=VAL ...]
@@ -98,8 +98,8 @@ case "${1:-}" in
     ship_code
     $K get nodes -o custom-columns=NAME:.metadata.name,GPU:.status.allocatable.nvidia\\.com/gpu,TYPE:.metadata.labels.nvidia\\.com/gpu\\.product 2>/dev/null || true
     ;;
-  prefetch) run_job qdm-prefetch 05-job-prefetch.yaml "MODEL=${2:-Qwen/Qwen3.5-4B}" "HF_ENDPOINT=$(tsa_check)" ;;
-  data)  run_job qdm-data 10-job-data.yaml "HF_ENDPOINT=$(tsa_check)" ;;
+  prefetch) run_job qdm-prefetch 05-job-prefetch.yaml "MODEL=${2:-Qwen/Qwen3.5-4B}" "TSA_HF=$(tsa_check)" ;;
+  data)  run_job qdm-data 10-job-data.yaml ;;
   tsa-check) tsa_check >/dev/null ;;
   events) kubectl apply -f "$ROOT/k8s/15-events-recorder.yaml"; $K rollout restart deployment/qdm-events >/dev/null; $K rollout status deployment/qdm-events --timeout=300s ;;
   train) run_job qdm-train 20-job-train.yaml "RUN=${2:-qdm-4b-v0}" "GPUS=${3:-1}" "FRESH=${FRESH:-0}" "LAUNCH_ID=$(date +%s)" "BATCH=${BATCH:-2}" "ACCUM=${ACCUM:-4}" ;;

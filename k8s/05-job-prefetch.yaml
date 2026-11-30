@@ -1,4 +1,7 @@
-# Optional: pre-download the base model into the shared HF cache so training starts immediately.
+# Pre-download the base model into the shared HF cache so training starts immediately and offline.
+# With TSA_HF set (k8s/run.sh sets it when the accelerator's Hugging Face backend answers), the
+# snapshot is pulled through Together Storage Accelerator with scripts/tsa_pull.py: first pull fills
+# the cluster's NVMe cache, later pulls on any node are local. Otherwise huggingface_hub pulls from the Hub.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -12,23 +15,31 @@ spec:
       restartPolicy: Never
       volumes:
         - {name: work, persistentVolumeClaim: {claimName: qdm-work}}
+        - {name: src, configMap: {name: qdm-src}}
       containers:
         - name: prefetch
           image: python:3.12-slim
           env:
             - {name: HF_HOME, value: /work/hf}
-            - {name: HF_ENDPOINT, value: "https://huggingface.co"}   # k8s/run.sh points this at Together Storage Accelerator when its HF route is healthy
             - {name: MODEL, value: Qwen/Qwen3.5-4B}
             - {name: REVISION, value: ""}
+            - {name: TSA_HF, value: ""}
             - name: HF_TOKEN
               valueFrom: {secretKeyRef: {name: qdm-secrets, key: HF_TOKEN, optional: true}}
           volumeMounts:
             - {name: work, mountPath: /work, subPath: qdm}
+            - {name: src, mountPath: /src}
           resources:
             requests: {cpu: "2", memory: 4Gi}
           command: ["bash", "-ceu"]
           args:
             - |
-              pip install -q "huggingface_hub[hf_transfer]"
-              HF_HUB_ENABLE_HF_TRANSFER=1 python -c "import os; from huggingface_hub import snapshot_download; p=snapshot_download(os.environ['MODEL'], revision=os.environ.get('REVISION') or None); print('PREFETCH OK', p)"
-              du -sh /work/hf
+              T0=$(date +%s)
+              if [ -n "$TSA_HF" ]; then
+                mkdir -p /tmp/code && tar -xzf /src/src.tar.gz -C /tmp/code
+                python /tmp/code/scripts/tsa_pull.py "$MODEL" --revision "${REVISION:-main}" --endpoint "$TSA_HF" --workers 16
+              else
+                pip install -q --root-user-action=ignore huggingface_hub
+                python -c "import os; from huggingface_hub import snapshot_download; p=snapshot_download(os.environ['MODEL'], revision=os.environ.get('REVISION') or None); print('HUB PULL OK', p)"
+              fi
+              echo "PREFETCH OK in $(( $(date +%s) - T0 ))s via ${TSA_HF:-huggingface.co}"; du -sh /work/hf
