@@ -1,0 +1,21 @@
+{
+  "title": "One evening on preemptible H100s",
+  "subtitle": "First run: 17,050 steps on 8 GPUs. Four node reclaims, 6 h 9 min of wall clock, 77% of it training.",
+  "start": "18:20",
+  "end": "00:29",
+  "timezone": "UTC",
+  "segments": [
+    {"kind": "restart", "from": "18:20", "to": "18:33"},
+    {"kind": "train", "from": "18:33", "to": "19:55", "label": "from step 0"},
+    {"kind": "restart", "from": "19:55", "to": "20:07"},
+    {"kind": "train", "from": "20:07", "to": "20:55", "label": "from 5,000"},
+    {"kind": "restart", "from": "20:55", "to": "21:03"},
+    {"kind": "train", "from": "21:03", "to": "21:34", "label": "from 7,500"},
+    {"kind": "restart", "from": "21:34", "to": "21:46"},
+    {"kind": "train", "from": "21:46", "to": "23:35", "label": "from 9,000"},
+    {"kind": "restart", "from": "23:35", "to": "23:50"},
+    {"kind": "train", "from": "23:50", "to": "00:29", "label": "from 15,000"}
+  ],
+  "reclaims": ["19:55", "20:55", "21:34", "23:35"],
+  "note": "Times are from the run's logs, rounded to the minute."
+}
