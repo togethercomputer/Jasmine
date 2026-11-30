@@ -12,7 +12,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.export_run import build_manifest, export_r2, plan_files, r2_settings, verify_through_tsa  # noqa: E402
-from train.train_lora import log_event  # noqa: E402
+from train.train_lora import latest_complete_checkpoint, log_event  # noqa: E402
 
 
 class FakeS3:
@@ -119,6 +119,26 @@ class ExportTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"AWS_SECRET_ACCESS_KEY": "sk", "R2_PREFIX": "jasmine"}, clear=True):
             cfg = r2_settings(d)
         self.assertEqual((cfg["R2_ENDPOINT"], cfg["R2_BUCKET"], cfg["AWS_SECRET_ACCESS_KEY"], cfg["R2_PREFIX"]), ("https://x", "bkt", "sk", "jasmine"))
+
+
+class ResumeTest(unittest.TestCase):
+    def test_resume_skips_a_checkpoint_that_was_killed_mid_save(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for step, files in ((250, ("adapter_model.safetensors", "optimizer.pt", "trainer_state.json")),
+                                (500, ("adapter_model.safetensors", "optimizer.pt", "trainer_state.json")),
+                                (750, ("adapter_model.safetensors", "optimizer.pt")),   # no trainer_state.json: died mid-save
+                                (1000, ())):                                              # empty directory
+                d = root / f"checkpoint-{step}"
+                d.mkdir()
+                for name in files:
+                    (d / name).write_bytes(b"x")
+            ckpt, skipped = latest_complete_checkpoint(root)
+            self.assertEqual((ckpt.name, skipped), ("checkpoint-500", ["checkpoint-1000", "checkpoint-750"]))
+            self.assertEqual(latest_complete_checkpoint(root / "missing"), (None, []))
+            (root / "checkpoint-250" / "trainer_state.json").unlink()
+            (root / "checkpoint-500" / "adapter_model.safetensors").unlink()
+            self.assertEqual(latest_complete_checkpoint(root)[0], None)
 
 
 class EventLogTest(unittest.TestCase):

@@ -140,6 +140,25 @@ def is_main_process() -> bool:
     return int(os.environ.get("RANK", os.environ.get("LOCAL_RANK", "0"))) == 0
 
 
+CHECKPOINT_WEIGHTS = ("adapter_model.safetensors", "adapter_model.bin", "model.safetensors", "pytorch_model.bin")
+
+
+def latest_complete_checkpoint(checkpoints: Path) -> tuple[Path | None, list[str]]:
+    """Newest checkpoint that finished writing, and the names of newer ones that did not.
+
+    A pod can die mid-save (preemption, OOM kill): the directory exists but the weights or the
+    trainer state are missing, and resuming from it fails on every retry. The Trainer writes
+    trainer_state.json last, so its presence plus a weights file marks a complete checkpoint."""
+    if not checkpoints.is_dir():
+        return None, []
+    skipped = []
+    for ckpt in sorted(checkpoints.glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[-1]), reverse=True):
+        if (ckpt / "trainer_state.json").is_file() and any((ckpt / name).is_file() for name in CHECKPOINT_WEIGHTS):
+            return ckpt, skipped
+        skipped.append(ckpt.name)
+    return None, skipped
+
+
 def rss_gb() -> float | None:
     """Resident host memory of this process in GiB (Linux), for the memory curve in events.jsonl."""
     try:
@@ -258,14 +277,17 @@ def main(argv=None) -> int:
         settings["bf16"] = False
     resume_from = None
     if args.output.exists():
-        ckpts = sorted((args.output / "checkpoints").glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[-1])) if (args.output / "checkpoints").is_dir() else []
         if not args.resume:
             parser.error(f"{args.output} exists; choose a fresh run directory or pass --resume")
-        if ckpts:
-            resume_from = str(ckpts[-1])
+        ckpt, incomplete = latest_complete_checkpoint(args.output / "checkpoints")
+        if incomplete:
+            print(f"skipping incomplete checkpoints (a pod died mid-save): {incomplete}")
+            log_event(args.output, "incomplete_checkpoint", skipped=incomplete)
+        if ckpt:
+            resume_from = str(ckpt)
             print(f"resuming from {resume_from}")
         else:
-            print(f"{args.output} exists but has no checkpoint; starting fresh")
+            print(f"{args.output} exists but has no complete checkpoint; starting fresh")
     args.output.mkdir(parents=True, exist_ok=True)
 
     import torch
