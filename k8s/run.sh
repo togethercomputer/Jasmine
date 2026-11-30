@@ -26,7 +26,8 @@ K="kubectl -n $NS"
 
 ship_code() {
   local tar; tar="$(mktemp -t qdm-src-XXXXXX.tar.gz)"
-  ( cd "$ROOT" && git ls-files -z | tar --null -T - -czf "$tar" )
+  # code only: committed results under outputs/ and runs/ would push the ConfigMap past its 1 MiB limit
+  ( cd "$ROOT" && git ls-files -z -- . ':!outputs' ':!runs' | tar --null -T - -czf "$tar" )
   kubectl create configmap qdm-src -n "$NS" --from-file=src.tar.gz="$tar" --dry-run=client -o yaml | kubectl apply -f -
   rm -f "$tar"
   echo "code shipped: $(cd "$ROOT" && git rev-parse --short HEAD)"
