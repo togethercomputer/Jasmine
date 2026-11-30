@@ -140,6 +140,18 @@ def is_main_process() -> bool:
     return int(os.environ.get("RANK", os.environ.get("LOCAL_RANK", "0"))) == 0
 
 
+def rss_gb() -> float | None:
+    """Resident host memory of this process in GiB (Linux), for the memory curve in events.jsonl."""
+    try:
+        with open("/proc/self/status") as f:
+            for line in f:
+                if line.startswith("VmRSS:"):
+                    return round(int(line.split()[1]) / 1048576, 2)
+    except OSError:
+        pass
+    return None
+
+
 def log_event(output, event: str, **fields) -> None:
     """Append one line to <run>/events.jsonl: the run's timeline across pods and nodes.
 
@@ -174,7 +186,7 @@ def install_watchdog(TrainerCallback, output=None):
         def on_step_end(self, args, state, control, **kwargs):
             self.last, self.step = time.time(), state.global_step
             if output is not None and (self.first or state.global_step % STEP_EVENT_EVERY == 0):
-                log_event(output, "first_step" if self.first else "step", step=state.global_step)
+                log_event(output, "first_step" if self.first else "step", step=state.global_step, rss_gb=rss_gb())
                 self.first = False
             return control
 

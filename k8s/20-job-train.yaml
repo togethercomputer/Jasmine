@@ -38,6 +38,7 @@ spec:
             - {name: PYTORCH_CUDA_ALLOC_CONF, value: expandable_segments:True}
             - {name: TORCH_NCCL_ASYNC_ERROR_HANDLING, value: "1"}   # a hung collective raises instead of spinning forever
             - {name: NCCL_DEBUG, value: WARN}
+            - {name: MALLOC_ARENA_MAX, value: "2"}   # bounds glibc arena fragmentation from variable-size batches; a suspect for the memory growth
             - {name: TSA_R2, value: "http://tsa.tsa.svc.cluster.local:18080/r2"}   # accelerator route for the R2 source; export reads back through it
             - name: NODE_NAME
               valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
@@ -49,8 +50,10 @@ spec:
             - {name: shm, mountPath: /dev/shm}
             - {name: r2, mountPath: /secrets/r2, readOnly: true}
           resources:
+            # Host memory grows by roughly 20 MB per optimizer step across 8 ranks (see docs/06-runbook.md).
+            # At a 128Gi limit every pod stalled in kernel reclaim or was OOM-killed after 5,000-6,600 steps.
             requests: {cpu: "8", memory: 64Gi, nvidia.com/gpu: 1}
-            limits: {cpu: "16", memory: 128Gi, nvidia.com/gpu: 1}
+            limits: {cpu: "16", memory: 600Gi, nvidia.com/gpu: 1}
           command: ["bash", "-ceu"]
           args:
             - |
