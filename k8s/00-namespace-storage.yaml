@@ -8,6 +8,9 @@ metadata:
 # filesystem, ReadWriteMany, expandable. The cluster default (vast-static) has no provisioner
 # and would leave the claim Pending. On another cluster set storageClassName to a dynamic
 # class; ReadWriteOnce is enough if stages run one at a time.
+# Preemptible or short-lived clusters: bind to a retained static volume instead, so the workspace
+# outlives the cluster: `PV=<name> k8s/run.sh setup` (the dynamic classes delete data with the claim).
+# Every job mounts the claim at /work with subPath qdm, so a shared volume keeps this work in one folder.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

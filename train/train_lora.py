@@ -132,19 +132,50 @@ def collate(tokenizer):
 
 
 STALL_SECONDS = 10 * 60  # no step/eval batch/log for this long = hung collective; dump stacks and exit so the job retries
+STEP_EVENT_EVERY = 50     # progress events in events.jsonl; bounds how precisely a preemption's lost work is known
 
 
-def install_watchdog(TrainerCallback):
+def is_main_process() -> bool:
+    """Rank 0 under torchrun / accelerate launch, or the only process."""
+    return int(os.environ.get("RANK", os.environ.get("LOCAL_RANK", "0"))) == 0
+
+
+def log_event(output, event: str, **fields) -> None:
+    """Append one line to <run>/events.jsonl: the run's timeline across pods and nodes.
+
+    The file is what makes a preempted run auditable after the fact: when each pod started,
+    how long it took to reach its first step, which checkpoint it resumed from, and how far the
+    previous pod got. Rank 0 only; never raises (a full disk must not kill training)."""
+    if not is_main_process():
+        return
+    row = {"t": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "ts": round(time.time(), 3), "event": event,
+           "pod": os.environ.get("HOSTNAME"), "node": os.environ.get("NODE_NAME"), **fields}
+    try:
+        with open(Path(output) / "events.jsonl", "a") as f:
+            f.write(json.dumps(row) + "\n")
+    except OSError as exc:
+        print(f"warning: could not write event {event}: {exc}", flush=True)
+
+
+def install_watchdog(TrainerCallback, output=None):
     """Heartbeat callback + thread. A DDP hang (0% GPU, ranks spinning) otherwise lasts forever:
     the first real run sat at step 6517 for six hours with no checkpoint. SIGUSR1 dumps stacks on demand."""
     faulthandler.register(signal.SIGUSR1, all_threads=True)
 
     class Heartbeat(TrainerCallback):
         def __init__(self):
-            self.last, self.step = time.time(), 0
+            self.last, self.step, self.first = time.time(), 0, True
+
+        def on_train_begin(self, args, state, control, **kwargs):
+            if output is not None:
+                log_event(output, "train_begin", step=state.global_step, max_steps=state.max_steps)
+            return control
 
         def on_step_end(self, args, state, control, **kwargs):
             self.last, self.step = time.time(), state.global_step
+            if output is not None and (self.first or state.global_step % STEP_EVENT_EVERY == 0):
+                log_event(output, "first_step" if self.first else "step", step=state.global_step)
+                self.first = False
             return control
 
         def on_evaluate(self, args, state, control, **kwargs):
@@ -163,6 +194,8 @@ def install_watchdog(TrainerCallback):
             self.last = time.time()
             if state.is_world_process_zero:
                 print(f"saved checkpoint at step {state.global_step}", flush=True)
+                if output is not None:
+                    log_event(output, "checkpoint", step=state.global_step)
             return control
 
     hb = Heartbeat()
@@ -173,6 +206,8 @@ def install_watchdog(TrainerCallback):
             idle = time.time() - hb.last
             if idle > STALL_SECONDS:
                 sys.stderr.write(f"\nWATCHDOG: no step for {idle:.0f}s after step {hb.step}; dumping stacks and exiting 3\n")
+                if output is not None:
+                    log_event(output, "watchdog", step=hb.step, idle_seconds=round(idle))
                 faulthandler.dump_traceback(all_threads=True)
                 sys.stderr.flush()
                 os._exit(3)
@@ -237,6 +272,7 @@ def main(argv=None) -> int:
     train_ds = DecisionDataset(train_rows, tok, settings["max_seq_length"], settings["model"], settings["revision"], args.workers)
     dev_ds = DecisionDataset(dev_rows, tok, settings["max_seq_length"], settings["model"], settings["revision"], args.workers)
     print(f"encoded in {time.time() - t_enc:.0f}s with {args.workers} workers")
+    log_event(args.output, "tokenized", seconds=round(time.time() - t_enc, 1), resume_from=Path(resume_from).name if resume_from else None)
     print(f"train {len(train_ds)} (+{train_ds.dropped} over max_seq_length) dev {len(dev_ds)} (+{dev_ds.dropped})")
 
     dtype = torch.bfloat16 if settings["bf16"] and torch.cuda.is_available() else torch.float32
@@ -258,7 +294,7 @@ def main(argv=None) -> int:
     steps_per_epoch = max(1, math.ceil(len(train_ds) / (settings["batch_size"] * settings["gradient_accumulation_steps"])))
     total_steps = args.max_steps if args.max_steps > 0 else int(steps_per_epoch * settings["n_epochs"])
     eval_every = max(1, total_steps // max(1, settings["n_evals"]))
-    save_every = max(1, min(500, total_steps // max(1, settings["n_checkpoints"])))  # at most ~5 min of 8-GPU work lost on a retry
+    save_every = max(1, min(250, total_steps // max(1, settings["n_checkpoints"])))  # a preemption costs at most ~4 min of 8-GPU steps
     targ_kwargs = dict(
         output_dir=str(args.output / "checkpoints"), per_device_train_batch_size=settings["batch_size"],
         per_device_eval_batch_size=settings["batch_size"], gradient_accumulation_steps=settings["gradient_accumulation_steps"],
@@ -278,13 +314,16 @@ def main(argv=None) -> int:
     if dropped:
         print(f"warning: this transformers does not accept TrainingArguments {dropped}; dropped")
     targs = TrainingArguments(**{k: v for k, v in targ_kwargs.items() if k in accepted})
-    heartbeat = install_watchdog(TrainerCallback)
+    heartbeat = install_watchdog(TrainerCallback, args.output)
     trainer = Trainer(model=model, args=targs, train_dataset=train_ds, eval_dataset=dev_ds, data_collator=collate(tok),
                       callbacks=[heartbeat])
     print(f"steps {total_steps}, eval every {eval_every}, save every {save_every}, checkpoints -> {targs.output_dir}", flush=True)
     t0 = time.time()
     result = trainer.train(resume_from_checkpoint=resume_from)
     metrics = trainer.evaluate()
+    if not trainer.is_world_process_zero():
+        return 0  # one writer for the adapter, the merged weights and run.json
+    log_event(args.output, "train_end", step=trainer.state.global_step, eval_loss=metrics.get("eval_loss"))
     model.save_pretrained(str(args.output / "adapter"))
     tok.save_pretrained(str(args.output / "adapter"))
     if args.merge:
@@ -297,6 +336,7 @@ def main(argv=None) -> int:
            "world_size": int(os.environ.get("WORLD_SIZE", "1")), "cuda": torch.cuda.is_available(),
            "resumed_from": resume_from}
     (args.output / "run.json").write_text(json.dumps(run, indent=2) + "\n")
+    log_event(args.output, "done", merged=bool(args.merge))
     print(json.dumps({"eval_loss": metrics.get("eval_loss"), "wall_seconds": run["wall_seconds"]}))
     return 0
 

@@ -24,7 +24,7 @@ spec:
             - {name: RUN, value: qdm-4b-v0}
             - {name: TEST_SPLIT, value: test_frame}   # switch to "test" once human labels are imported
           volumeMounts:
-            - {name: work, mountPath: /work}
+            - {name: work, mountPath: /work, subPath: qdm}
             - {name: src, mountPath: /src}
           resources:
             requests: {cpu: "4", memory: 32Gi, nvidia.com/gpu: 1}
@@ -34,11 +34,7 @@ spec:
             - |
               rm -rf /work/code && mkdir -p /work/code && tar -xzf /src/src.tar.gz -C /work/code
               cd /work/code
-              pip uninstall -y -q torchvision torchaudio || true   # not needed; a torch upgrade leaves them incompatible and transformers imports torchvision if present
-              pip install -q -e ".[train]"
-              pip install -q flash-linear-attention || true
-              pip install -q causal-conv1d || true
-              python -c "import torch, transformers, peft; print('torch', torch.__version__, 'transformers', transformers.__version__, 'peft', peft.__version__, 'cuda', torch.cuda.is_available())"
+              . k8s/env.sh   # the environment the run was trained with, from the volume
               OUT="/work/outputs/$RUN"; rm -rf "$OUT"; mkdir -p "$OUT"
               M="/work/runs/$RUN/merged"; R="/work/$DATASET/records"
               python -m qdm.evaluate --provider local --model "$M" --records "$R/dev.jsonl" --output "$OUT/dev" --batch-size 16

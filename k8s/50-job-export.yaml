@@ -1,8 +1,8 @@
-# Stage 8: copy a finished run off the cluster to a Hugging Face model repo. CPU only.
-# The shared volume is the only place weights exist until this runs, and a cluster teardown takes
-# it along. Needs qdm-secrets/HF_TOKEN with write access (HF_TOKEN=... k8s/run.sh setup).
-# Layout in the repo: merged weights at the root (loadable with from_pretrained), adapter/ (LoRA),
-# run/ (run.json, temperatures.json, report.json when present). Checkpoints are not uploaded.
+# Stage 8: copy a finished run off the cluster: to R2 (qdm-r2 secret) and/or a Hugging Face model
+# repo (HF_REPO + qdm-secrets/HF_TOKEN). CPU only. The train job already does the R2 copy as its last
+# step when the secret exists; this job is for running it on demand or after creating the secret.
+# The shared volume is the only place weights exist until an export runs, and a cluster teardown
+# can take it along. scripts/export_run.py documents the layout and the manifest.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -16,59 +16,36 @@ spec:
       restartPolicy: Never
       volumes:
         - {name: work, persistentVolumeClaim: {claimName: qdm-work}}
+        - {name: src, configMap: {name: qdm-src}}
+        - {name: r2, secret: {secretName: qdm-r2, optional: true}}
       containers:
         - name: export
           image: python:3.12-slim
+          workingDir: /work
           env:
             - {name: RUN, value: qdm-4b-v0}
-            - {name: HF_REPO, value: ""}        # owner/name, set by k8s/run.sh export
+            - {name: HF_REPO, value: ""}        # owner/name; empty = no Hugging Face export
             - {name: PRIVATE, value: "1"}
             - {name: HF_HUB_ENABLE_HF_TRANSFER, value: "1"}
+            - {name: TSA_R2, value: "http://tsa.tsa.svc.cluster.local:18080/r2"}
             - name: HF_TOKEN
-              valueFrom: {secretKeyRef: {name: qdm-secrets, key: HF_TOKEN}}
+              valueFrom: {secretKeyRef: {name: qdm-secrets, key: HF_TOKEN, optional: true}}
           volumeMounts:
-            - {name: work, mountPath: /work, readOnly: true}
+            - {name: work, mountPath: /work, subPath: qdm}
+            - {name: src, mountPath: /src}
+            - {name: r2, mountPath: /secrets/r2, readOnly: true}
           resources:
             requests: {cpu: "2", memory: 4Gi}
-            limits: {cpu: "4", memory: 8Gi}
+            limits: {cpu: "8", memory: 16Gi}
           command: ["bash", "-ceu"]
           args:
             - |
-              R="/work/runs/$RUN"
-              echo "== $R"; ls -la "$R" || { echo "EXPORT FAILED: $R not on this volume"; ls -la /work /work/runs 2>/dev/null || true; exit 1; }
-              du -sh "$R"/adapter "$R"/merged 2>/dev/null || true
-              pip install -q "huggingface_hub[hf_transfer]"
-              python - <<'PY'
-              import json, os, sys
-              from pathlib import Path
-              from huggingface_hub import HfApi
-
-              run, repo = os.environ["RUN"], os.environ["HF_REPO"]
-              root, out = Path("/work/runs") / run, Path("/work/outputs") / run
-              if "/" not in repo:
-                  sys.exit("EXPORT FAILED: HF_REPO must be owner/name")
-              adapter, merged = root / "adapter", root / "merged"
-              if not any(adapter.glob("adapter_model.*")):
-                  sys.exit(f"EXPORT FAILED: no adapter weights under {adapter}")
-              api = HfApi()
-              print("authenticated as", api.whoami()["name"])
-              api.create_repo(repo, private=os.environ.get("PRIVATE", "1") == "1", exist_ok=True)
-              settings = json.loads((root / "run.json").read_text()).get("settings", {}) if (root / "run.json").exists() else {}
-              card = (f"---\nbase_model: {settings.get('model', 'Qwen/Qwen3.5-4B')}\nlibrary_name: transformers\n---\n"
-                      f"# {repo.split('/')[-1]}\n\nDecision model (run `{run}`): one option letter plus a probability "
-                      "distribution per typed question. Merged weights at the root, LoRA adapter in `adapter/`, "
-                      "run record and calibration temperatures in `run/`. Apply `run/temperatures.json` per question kind.\n")
-              api.upload_file(path_or_fileobj=card.encode(), path_in_repo="README.md", repo_id=repo)
-              api.upload_folder(folder_path=str(adapter), path_in_repo="adapter", repo_id=repo, commit_message=f"{run}: LoRA adapter")
-              for path in (root / "run.json", out / "temperatures.json", out / "report.json"):
-                  if path.exists():
-                      api.upload_file(path_or_fileobj=str(path), path_in_repo=f"run/{path.name}", repo_id=repo)
-              if any(merged.glob("*.safetensors")):
-                  api.upload_folder(folder_path=str(merged), repo_id=repo, commit_message=f"{run}: merged weights",
-                                    ignore_patterns=["README.md"])
-              else:
-                  print("no merged weights on the volume; uploaded the adapter only (merge it onto the base to serve)")
-              files = api.list_repo_files(repo)
-              print(f"EXPORT OK: https://huggingface.co/{repo} ({len(files)} files)")
-              print("\n".join(sorted(files)[:40]))
-              PY
+              rm -rf /tmp/code && mkdir -p /tmp/code && tar -xzf /src/src.tar.gz -C /tmp/code && cd /tmp/code
+              R="/work/runs/$RUN"; ls -la "$R" || { echo "EXPORT FAILED: $R not on this volume"; ls -la /work /work/runs 2>/dev/null || true; exit 1; }
+              pip install -q --root-user-action=ignore boto3 "huggingface_hub[hf_transfer]"
+              ARGS=()
+              [ -f /secrets/r2/R2_BUCKET ] && ARGS+=(--r2-from /secrets/r2 --tsa "$TSA_R2")
+              [ -n "$HF_REPO" ] && ARGS+=(--hf-repo "$HF_REPO")
+              [ -n "$HF_REPO" ] && [ "$PRIVATE" != "1" ] && ARGS+=(--public)
+              [ "${#ARGS[@]}" -gt 0 ] || { echo "EXPORT FAILED: no qdm-r2 secret and no HF_REPO; nothing to export to"; exit 1; }
+              python scripts/export_run.py "$R" --outputs "/work/outputs/$RUN" "${ARGS[@]}"

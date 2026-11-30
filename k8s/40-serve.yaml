@@ -22,7 +22,7 @@ spec:
                  "--dtype", "bfloat16", "--port", "8000"]
           ports: [{containerPort: 8000}]
           volumeMounts:
-            - {name: work, mountPath: /work, readOnly: true}
+            - {name: work, mountPath: /work, subPath: qdm, readOnly: true}
             - {name: shm, mountPath: /dev/shm}
           resources:
             requests: {cpu: "4", memory: 32Gi, nvidia.com/gpu: 1}

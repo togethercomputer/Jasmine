@@ -4,6 +4,8 @@
 # ConfigMap tarball of this checkout, so no registry or image build is needed.
 #
 #   k8s/run.sh setup                 # namespace, PVC, code ConfigMap (re-run after code changes)
+#   PV=<retained pv> k8s/run.sh setup    # bind the workspace to an existing retained volume (survives the cluster)
+#   R2_ENDPOINT=.. R2_BUCKET=.. AWS_ACCESS_KEY_ID=.. AWS_SECRET_ACCESS_KEY=.. k8s/run.sh setup   # qdm-r2 secret: final weights go to R2
 #   k8s/run.sh tsa-check             # is Together Storage Accelerator's HF route healthy? (prefetch/data use it when so)
 #   k8s/run.sh prefetch [MODEL]      # download the base model into the shared HF cache (CPU)
 #   k8s/run.sh data                  # lock + fetch + build + render + test frame     (CPU)
@@ -13,7 +15,7 @@
 #   k8s/run.sh eval  [RUN]           # evaluate, calibrate, report                    (GPU)
 #   k8s/run.sh serve                 # vLLM deployment + service                      (GPU)
 #   k8s/run.sh compare [RUN]         # paired Jev comparison through the served model  (CPU)
-#   k8s/run.sh export RUN owner/name # push adapter + merged weights to a Hugging Face repo (private unless PRIVATE=0)
+#   k8s/run.sh export RUN [owner/name]  # copy weights to R2 (qdm-r2 secret) and/or a Hugging Face repo (private unless PRIVATE=0)
 #   k8s/run.sh logs <job>            # follow a job's logs
 #   k8s/run.sh pull [RUN]            # copy outputs/, run.json, and the pinned lock back here
 #   k8s/run.sh port-forward          # localhost:8000 -> qdm-serve
@@ -75,9 +77,21 @@ run_job() {  # name file [ENV=VAL ...]
 
 case "${1:-}" in
   setup)
-    kubectl apply -f "$ROOT/k8s/00-namespace-storage.yaml"
+    if [[ -n "${PV:-}" ]]; then   # bind the workspace to an existing retained volume instead of provisioning one
+      kubectl create namespace "$NS" --dry-run=client -o yaml | kubectl apply -f -
+      SC="$(kubectl get pv "$PV" -o jsonpath='{.spec.storageClassName}')"; SIZE="$(kubectl get pv "$PV" -o jsonpath='{.spec.capacity.storage}')"
+      printf 'apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata: {name: qdm-work, namespace: %s}\nspec:\n  accessModes: [ReadWriteMany]\n  storageClassName: %s\n  volumeName: %s\n  resources: {requests: {storage: %s}}\n' "$NS" "$SC" "$PV" "$SIZE" | kubectl apply -f -
+    else
+      kubectl apply -f "$ROOT/k8s/00-namespace-storage.yaml"
+    fi
     if [[ -n "${HF_TOKEN:-}" ]]; then
       $K create secret generic qdm-secrets --from-literal=HF_TOKEN="$HF_TOKEN" --dry-run=client -o yaml | kubectl apply -f -
+    fi
+    if [[ -n "${R2_BUCKET:-}" ]]; then   # where final weights are copied; see scripts/export_run.py
+      : "${R2_ENDPOINT:?set R2_ENDPOINT}" "${AWS_ACCESS_KEY_ID:?set AWS_ACCESS_KEY_ID}" "${AWS_SECRET_ACCESS_KEY:?set AWS_SECRET_ACCESS_KEY}"
+      $K create secret generic qdm-r2 --from-literal=R2_ENDPOINT="$R2_ENDPOINT" --from-literal=R2_BUCKET="$R2_BUCKET" \
+        --from-literal=R2_PREFIX="${R2_PREFIX:-qdm}" --from-literal=AWS_ACCESS_KEY_ID="$AWS_ACCESS_KEY_ID" \
+        --from-literal=AWS_SECRET_ACCESS_KEY="$AWS_SECRET_ACCESS_KEY" --dry-run=client -o yaml | kubectl apply -f -
     fi
     ship_code
     $K get nodes -o custom-columns=NAME:.metadata.name,GPU:.status.allocatable.nvidia\\.com/gpu,TYPE:.metadata.labels.nvidia\\.com/gpu\\.product 2>/dev/null || true
@@ -89,20 +103,21 @@ case "${1:-}" in
   eval)  run_job qdm-eval 30-job-eval.yaml "RUN=${2:-qdm-4b-v0}" ;;
   serve) kubectl apply -f "$ROOT/k8s/40-serve.yaml"; $K rollout status deployment/qdm-serve ;;
   compare) run_job qdm-compare 35-job-compare.yaml "RUN=${2:-qdm-4b-v0}" ;;
-  export) run_job qdm-export 50-job-export.yaml "RUN=${2:-qdm-4b-v0}" "HF_REPO=${3:?usage: k8s/run.sh export RUN owner/name}" "PRIVATE=${PRIVATE:-1}" ;;
+  export) run_job qdm-export 50-job-export.yaml "RUN=${2:-qdm-4b-v0}" "HF_REPO=${3:-}" "PRIVATE=${PRIVATE:-1}" ;;
   logs)  $K wait --for=condition=Ready "pod/$($K get pod -l job-name="$2" -o jsonpath='{.items[0].metadata.name}')" --timeout=600s || true
          $K logs -f "job/$2" ;;
   pull)
     RUN="${2:-qdm-4b-v0}"
     POD="qdm-pull-$RANDOM"
-    $K run "$POD" --image=python:3.12-slim --restart=Never --overrides='{"spec":{"volumes":[{"name":"w","persistentVolumeClaim":{"claimName":"qdm-work"}}],"containers":[{"name":"p","image":"python:3.12-slim","command":["sleep","3600"],"volumeMounts":[{"name":"w","mountPath":"/work"}]}]}}'
+    $K run "$POD" --image=python:3.12-slim --restart=Never --overrides='{"spec":{"volumes":[{"name":"w","persistentVolumeClaim":{"claimName":"qdm-work"}}],"containers":[{"name":"p","image":"python:3.12-slim","command":["sleep","3600"],"volumeMounts":[{"name":"w","mountPath":"/work","subPath":"qdm"}]}]}}'
     $K wait --for=condition=Ready "pod/$POD" --timeout=300s
     mkdir -p "$ROOT/outputs" "$ROOT/runs/$RUN"
     $K cp "$POD:/work/outputs/$RUN" "$ROOT/outputs/$RUN"
     $K cp "$POD:/work/runs/$RUN/run.json" "$ROOT/runs/$RUN/run.json"
+    for f in events.jsonl export.json; do $K cp "$POD:/work/runs/$RUN/$f" "$ROOT/runs/$RUN/$f" 2>/dev/null || true; done
     $K cp "$POD:/work/sources.lock.json" "$ROOT/sources.lock.json" && echo "pinned sources.lock.json updated; commit it"
     $K delete pod "$POD" --wait=false
     ;;
   port-forward) $K port-forward svc/qdm-serve 8000:8000 ;;
-  *) sed -n '2,17p' "$0"; exit 2 ;;
+  *) sed -n '2,24p' "$0"; exit 2 ;;
 esac

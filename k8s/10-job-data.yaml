@@ -27,7 +27,7 @@ spec:
             - name: HF_TOKEN
               valueFrom: {secretKeyRef: {name: qdm-secrets, key: HF_TOKEN, optional: true}}
           volumeMounts:
-            - {name: work, mountPath: /work}
+            - {name: work, mountPath: /work, subPath: qdm}
             - {name: src, mountPath: /src}
           resources:
             requests: {cpu: "4", memory: 16Gi}

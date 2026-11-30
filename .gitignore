@@ -19,6 +19,8 @@ __pycache__/
 !/runs/*/
 /runs/*/*
 !/runs/*/run.json
+!/runs/*/events.jsonl
+!/runs/*/export.json
 .cache/
 *.egg-info/
 dist/

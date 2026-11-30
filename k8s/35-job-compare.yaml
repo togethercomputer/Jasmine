@@ -24,7 +24,7 @@ spec:
             - {name: BASE_URL, value: http://qdm-serve.qdm.svc:8000/v1}
             - {name: CONCURRENCY, value: "15"}   # tev1 ran its Qwen side at 15
           volumeMounts:
-            - {name: work, mountPath: /work}
+            - {name: work, mountPath: /work, subPath: qdm}
             - {name: src, mountPath: /src}
           resources:
             requests: {cpu: "2", memory: 4Gi}

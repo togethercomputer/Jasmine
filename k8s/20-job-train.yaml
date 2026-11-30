@@ -1,6 +1,8 @@
 # Stage 4: LoRA SFT on one GPU. Set GPUS>1 and the job uses accelerate DDP on one node.
 # backoffLimit + --resume: after a preemption or a watchdog exit the pod restarts and continues from
-# the last checkpoint under /work/runs/$RUN/checkpoints. FRESH=1 discards an existing run dir, but only
+# the last checkpoint under /work/runs/$RUN/checkpoints (saved every 250 steps). The Python environment
+# lives on the volume (k8s/env.sh), so a retry does not reinstall it. /work/runs/$RUN/events.jsonl is the
+# run's timeline across pods. With the qdm-r2 secret present, final weights are copied to R2 at the end. FRESH=1 discards an existing run dir, but only
 # once per launch (LAUNCH_ID marker): a retried pod must not wipe the checkpoints it is meant to resume.
 apiVersion: batch/v1
 kind: Job
@@ -17,6 +19,7 @@ spec:
         - {name: work, persistentVolumeClaim: {claimName: qdm-work}}
         - {name: src, configMap: {name: qdm-src}}
         - {name: shm, emptyDir: {medium: Memory, sizeLimit: 32Gi}}
+        - {name: r2, secret: {secretName: qdm-r2, optional: true}}   # R2_ENDPOINT, R2_BUCKET, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
       containers:
         - name: train
           image: pytorch/pytorch:2.5.1-cuda12.4-cudnn9-devel
@@ -35,30 +38,34 @@ spec:
             - {name: PYTORCH_CUDA_ALLOC_CONF, value: expandable_segments:True}
             - {name: TORCH_NCCL_ASYNC_ERROR_HANDLING, value: "1"}   # a hung collective raises instead of spinning forever
             - {name: NCCL_DEBUG, value: WARN}
+            - {name: TSA_R2, value: "http://tsa.tsa.svc.cluster.local:18080/r2"}   # accelerator route for the R2 source; export reads back through it
+            - name: NODE_NAME
+              valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
             - name: HF_TOKEN
               valueFrom: {secretKeyRef: {name: qdm-secrets, key: HF_TOKEN, optional: true}}
           volumeMounts:
-            - {name: work, mountPath: /work}
+            - {name: work, mountPath: /work, subPath: qdm}
             - {name: src, mountPath: /src}
             - {name: shm, mountPath: /dev/shm}
+            - {name: r2, mountPath: /secrets/r2, readOnly: true}
           resources:
             requests: {cpu: "8", memory: 64Gi, nvidia.com/gpu: 1}
             limits: {cpu: "16", memory: 128Gi, nvidia.com/gpu: 1}
           command: ["bash", "-ceu"]
           args:
             - |
+              T_POD=$(date +%s)
               rm -rf /work/code && mkdir -p /work/code && tar -xzf /src/src.tar.gz -C /work/code
               cd /work/code
-              pip uninstall -y -q torchvision torchaudio || true   # not needed; a torch upgrade leaves them incompatible and transformers imports torchvision if present
-              pip install -q -e ".[train]"
-              pip install -q flash-linear-attention || echo "flash-linear-attention unavailable; Qwen3.5 gated-delta layers will use the slower reference kernel"
-              pip install -q causal-conv1d || echo "causal-conv1d unavailable; using the reference conv kernel"
-              python -c "import torch, transformers, peft; print('torch', torch.__version__, 'transformers', transformers.__version__, 'peft', peft.__version__, 'cuda', torch.cuda.is_available())"
-              nvidia-smi --query-gpu=name,memory.total --format=csv
               if [ "$FRESH" = "1" ] && [ "$(cat "/work/runs/$RUN/.launch_id" 2>/dev/null)" != "$LAUNCH_ID" ]; then
                 echo "FRESH: discarding /work/runs/$RUN (launch $LAUNCH_ID)"; rm -rf "/work/runs/$RUN"
               fi
               mkdir -p "/work/runs/$RUN" && echo "$LAUNCH_ID" > "/work/runs/$RUN/.launch_id"
+              ev() { printf '{"t":"%s","ts":%s,"event":"%s","pod":"%s","node":"%s"%s}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(date +%s)" "$1" "$HOSTNAME" "$NODE_NAME" "${2:-}" >> "/work/runs/$RUN/events.jsonl"; }
+              ev pod_start ",\"launch\":\"$LAUNCH_ID\",\"gpus\":$GPUS"
+              . k8s/env.sh
+              ev env_ready ",\"env\":\"$ENV_STATE\",\"seconds\":$(( $(date +%s) - T_POD ))"
+              nvidia-smi --query-gpu=name,memory.total --format=csv
               if [ "$GPUS" -gt 1 ]; then
                 accelerate launch --num_processes "$GPUS" --mixed_precision bf16 train/train_lora.py \
                   --config "$CONFIG" --data "/work/$DATASET" --output "/work/runs/$RUN" --merge --resume \
@@ -68,3 +75,11 @@ spec:
                   --set "batch_size=$BATCH" --set "gradient_accumulation_steps=$ACCUM"
               fi
               echo "TRAIN OK: /work/runs/$RUN"; cat "/work/runs/$RUN/run.json"
+              # Weights leave the cluster as soon as they exist. A failed export does not fail the run:
+              # the weights are still on the volume and `k8s/run.sh export` retries it.
+              if [ -f /secrets/r2/R2_BUCKET ]; then
+                python scripts/export_run.py "/work/runs/$RUN" --outputs "/work/outputs/$RUN" --r2-from /secrets/r2 --tsa "$TSA_R2" \
+                  && ev exported_r2 || { echo "R2 EXPORT FAILED: weights remain on the volume; rerun k8s/run.sh export $RUN"; ev export_failed; }
+              else
+                echo "R2 EXPORT SKIPPED: no qdm-r2 secret mounted; run k8s/run.sh export $RUN once it exists"
+              fi
