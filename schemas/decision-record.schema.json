@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/pahluwalia-tcloud/quality-decision-model/schemas/decision-record.schema.json",
+  "$id": "https://github.com/pahluwalia-tcloud/Jasmine/blob/main/schemas/decision-record.schema.json",
   "title": "Decision record",
   "description": "One decision: state + question + 2-24 labeled options, optionally with the gold answer. Superset of the togethercomputer/tev1 record format; `kind` is the Jev question type.",
   "type": "object",

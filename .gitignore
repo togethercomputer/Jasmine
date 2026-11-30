@@ -19,9 +19,8 @@ __pycache__/
 !/runs/*/
 /runs/*/*
 !/runs/*/run.json
-!/runs/*/events.jsonl
 !/runs/*/export.json
-!/runs/*/cluster-events.jsonl
+!/runs/*/timeline.json
 !/runs/*/tsa-bench.json
 .cache/
 *.egg-info/

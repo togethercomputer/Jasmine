@@ -1,6 +1,6 @@
 {
   "what": "Full snapshot of Qwen/Qwen3.5-4B@851bf6e8 (14 files, 9,342,907,469 bytes) pulled from a CPU pod on a GPU node into the pod's local disk, 16 parallel streams.",
-  "when": "2026-11-30, Together GPU Cluster, 2 preemptible 8xH100 nodes, s3-cache-proxy v0.504.0 with -hf-endpoint=https://huggingface.co",
+  "when": "2026-11-30, Together GPU Cluster, 2 preemptible 8xH100 nodes, Together Storage Accelerator with its Hugging Face backend enabled",
   "results": [
     {"path": "huggingface.co direct (huggingface_hub 2.5 snapshot_download)", "seconds": 14.2, "gb_per_s": 0.66},
     {"path": "through TSA, cold cache (scripts/tsa_pull.py)", "seconds": 18.6, "gb_per_s": 0.50},

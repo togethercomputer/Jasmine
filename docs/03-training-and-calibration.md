@@ -60,7 +60,7 @@ holdout improves over stage 2 without accuracy loss on the human-labeled test.
 
 A non-autoregressive parallel sampler like TypeSafe describes. It is a model-architecture
 research project. The autoregressive single-letter design with prefix caching gets the same
-API shape at Tev1's measured ~159 decisions/s per H100; revisit only if latency or cost per
+API shape at one output token per decision; revisit only if latency or cost per
 decision becomes the blocker after v1 ships.
 
 ## Reproducibility

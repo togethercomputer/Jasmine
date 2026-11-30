@@ -16,6 +16,6 @@ python -m qdm.client examples/faithfulness-noul.json --base-url http://localhost
   --temperatures outputs/dev/temperatures.json
 ```
 
-Production settings that Tev1 shipped with and that apply here unchanged: temperature 0,
-`max_tokens` hard-capped at 8 server-side, `n` clamped to 1, 1xH100 per replica, autoscale on
-in-flight requests. Measured there: ~159 decisions/s per H100 at ~200 prompt tokens.
+Recommended production settings for a decision endpoint: temperature 0, `max_tokens` capped at
+8 server-side, `n` fixed at 1, one GPU per replica, autoscaling on in-flight requests. Measure
+decisions per second on your own hardware at your own prompt length before sizing.

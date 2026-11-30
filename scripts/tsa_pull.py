@@ -3,7 +3,7 @@
     python scripts/tsa_pull.py Qwen/Qwen3.5-4B --endpoint http://tsa.tsa.svc.cluster.local:18080
 
 Why not `HF_ENDPOINT=<accelerator>` with the stock client: the accelerator's Hugging Face backend
-(s3-cache-proxy v0.504) answers `/resolve/` requests without an ETag or X-Linked-ETag header, and
+(as of November 2026) answers `/resolve/` requests without an ETag or X-Linked-ETag header, and
 huggingface_hub refuses any file it cannot pin to an ETag. The accelerator does serve the Hub's
 JSON API and the file bytes, so this script reads the file list (with sizes and content hashes)
 from `/api/models/<repo>/revision/<rev>?blobs=true`, downloads each file through the accelerator,

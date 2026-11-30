@@ -35,7 +35,7 @@ ship_code() {
 }
 
 # Together Storage Accelerator (TSA): a caching proxy on every GPU node, reached through the `tsa`
-# Service. Its Hugging Face backend (enabled with -hf-endpoint on the proxy) serves the Hub's API and
+# Service. Its Hugging Face backend, when enabled on the cluster, serves the Hub's API and
 # file bytes at the service root, cached on the cluster's NVMe. Its responses carry no ETag, which the
 # stock huggingface_hub and datasets clients require, so the prefetch stage pulls the base model with
 # scripts/tsa_pull.py (which verifies sha256 instead) and the data stage keeps using the Hub directly.
@@ -59,7 +59,7 @@ except Exception as e:
     print(f'FAIL {type(e).__name__}: {e} {body}')
 " 2>/dev/null | grep -E '^(OK|FAIL)' || echo "FAIL probe pod did not run")"
   echo "TSA: $out" >&2
-  if [[ "$out" == OK* ]]; then echo "$TSA"; else echo "TSA: Hugging Face backend not serving (is -hf-endpoint set on the proxy?); using huggingface.co" >&2; fi
+  if [[ "$out" == OK* ]]; then echo "$TSA"; else echo "TSA: Hugging Face backend not serving on this cluster; using huggingface.co" >&2; fi
 }
 
 run_job() {  # name file [ENV=VAL ...]

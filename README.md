@@ -81,7 +81,7 @@ set, train (`make train` or `train/train_together.py --launch`), evaluate, calib
 ## Why this shape
 
 Together's Tev1-4B-experimental showed the recipe works: a $17 LoRA on Qwen3.5-4B returning
-one letter under a regex constraint, 88% on its dev set, ~159 decisions/s per H100. It also
+one letter under a regex constraint, 88% on its dev set. It also
 showed the gap: trained on classification data, it tied Jev on routing and tool risk but got
 50.6% vs 62.9% on phishing with 1.3% recall, and its logprobs are uncalibrated. This repo
 keeps Tev1's prompt bytes so its data, endpoints, and comparisons still work, and adds the
@@ -118,6 +118,20 @@ fresh human-labeled test. The plan and the reasoning are in `docs/01` through `0
   https://www.firecrawl.dev/blog/what-is-jev ·
   https://www.analyticsvidhya.com/blog/2026/10/jev-vs-llm-as-a-judge-evals/ ·
   https://amplitude.com/blog/jev-analysis
+
+## Credentials and cluster-specific values
+
+Nothing in this repository holds a credential or identifies a cluster. You supply your own:
+
+- **Cluster access.** `export KUBECONFIG=...`; kubeconfig file names are gitignored.
+- **Storage.** `PV=<your retained volume> k8s/run.sh setup`, or omit `PV` for a dynamically provisioned claim.
+- **Secrets.** `k8s/run.sh setup` creates them in your cluster from environment variables and never writes
+  them to disk here: `HF_TOKEN` for gated models, and `R2_ENDPOINT`, `R2_BUCKET`, `AWS_ACCESS_KEY_ID`,
+  `AWS_SECRET_ACCESS_KEY` for the bucket final weights are copied to.
+- **Run records.** What is committed under `runs/` and `outputs/` is metrics, settings and sanitized timelines.
+
+`tests/test_repo_hygiene.py` fails the suite if a tracked file contains a private key, a token, a kubeconfig
+field, a node or volume name, a private address or an account endpoint.
 
 ## License
 

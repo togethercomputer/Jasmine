@@ -173,14 +173,16 @@ watchdog exit across ~6 h of wall clock for about 4.7 h of 8-GPU training (`trai
 `run.json` covers only the last resumed segment). Eval on one GPU took 11 min.
 
 **Together Storage Accelerator.** Clusters that run TSA expose a caching proxy as the `tsa`
-Service; `HF_ENDPOINT=http://tsa.tsa.svc.cluster.local:18080/huggingface` makes every
-huggingface_hub and datasets download go through the node-local NVMe cache (one origin fetch
-per cluster, served even when huggingface.co is throttled). `k8s/run.sh prefetch` and `data`
-probe that route (`k8s/run.sh tsa-check`) and use it when it answers, otherwise huggingface.co
-with a printed warning. Training, eval and serving read the PVC's HF cache offline and are
-unaffected. On the test cluster the route answered HTTP 500 (the proxy's default S3 backend has
-no credentials: "get credentials: failed to refresh cached credentials, no EC2 IMDS"), so the
-jobs fell back; once the platform side is fixed nothing here changes.
+Service. It fronts object storage (`<service>/r2/<bucket>/<key>` for an R2 source) and, when its
+Hugging Face backend is enabled, the Hub's API and file bytes at the service root, all cached on
+the cluster's NVMe: one origin fetch per cluster, served even when the origin is throttled.
+`k8s/run.sh tsa-check` reports whether the Hugging Face backend answers. When it does, `prefetch`
+pulls the base model through it with `scripts/tsa_pull.py`; otherwise it uses huggingface.co.
+The accelerator's file responses carry no ETag, which the stock `huggingface_hub` and `datasets`
+clients require, so `HF_ENDPOINT=<accelerator>` does not work with them: `tsa_pull.py` verifies
+sha256 instead, and the data stage keeps using the Hub. Training, eval and serving read the
+volume's HF cache offline and are unaffected. `runs/jasmine-1-4b/tsa-bench.json` has the measured
+pull times. The export step reads uploaded weights back through the R2 route to verify them.
 
 The PVC holds the HF cache (~11 GB for the 4B base), the raw source cache, the dataset,
 checkpoints (4 × adapter), the merged model (~8 GB), and outputs.
