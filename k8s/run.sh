@@ -7,6 +7,7 @@
 #   PV=<retained pv> k8s/run.sh setup    # bind the workspace to an existing retained volume (survives the cluster)
 #   R2_ENDPOINT=.. R2_BUCKET=.. AWS_ACCESS_KEY_ID=.. AWS_SECRET_ACCESS_KEY=.. k8s/run.sh setup   # qdm-r2 secret: final weights go to R2
 #   k8s/run.sh tsa-check             # is Together Storage Accelerator's HF route healthy? (prefetch/data use it when so)
+#   k8s/run.sh events                # record node preemption and pod events to the volume (keeps them past the 1 h event TTL)
 #   k8s/run.sh prefetch [MODEL]      # download the base model into the shared HF cache (CPU)
 #   k8s/run.sh data                  # lock + fetch + build + render + test frame     (CPU)
 #   k8s/run.sh train [RUN] [GPUS]    # LoRA SFT; resumes from checkpoints after preemption (GPU)
@@ -100,6 +101,7 @@ case "${1:-}" in
   prefetch) run_job qdm-prefetch 05-job-prefetch.yaml "MODEL=${2:-Qwen/Qwen3.5-4B}" "HF_ENDPOINT=$(tsa_check)" ;;
   data)  run_job qdm-data 10-job-data.yaml "HF_ENDPOINT=$(tsa_check)" ;;
   tsa-check) tsa_check >/dev/null ;;
+  events) kubectl apply -f "$ROOT/k8s/15-events-recorder.yaml"; $K rollout restart deployment/qdm-events >/dev/null; $K rollout status deployment/qdm-events --timeout=300s ;;
   train) run_job qdm-train 20-job-train.yaml "RUN=${2:-qdm-4b-v0}" "GPUS=${3:-1}" "FRESH=${FRESH:-0}" "LAUNCH_ID=$(date +%s)" "BATCH=${BATCH:-2}" "ACCUM=${ACCUM:-4}" ;;
   eval)  run_job qdm-eval 30-job-eval.yaml "RUN=${2:-qdm-4b-v0}" ;;
   serve) kubectl apply -f "$ROOT/k8s/40-serve.yaml"; $K rollout status deployment/qdm-serve ;;
@@ -116,9 +118,10 @@ case "${1:-}" in
     $K cp "$POD:/work/outputs/$RUN" "$ROOT/outputs/$RUN"
     $K cp "$POD:/work/runs/$RUN/run.json" "$ROOT/runs/$RUN/run.json"
     for f in events.jsonl export.json; do $K cp "$POD:/work/runs/$RUN/$f" "$ROOT/runs/$RUN/$f" 2>/dev/null || true; done
+    $K cp "$POD:/work/cluster-events.jsonl" "$ROOT/runs/$RUN/cluster-events.jsonl" 2>/dev/null || true
     $K cp "$POD:/work/sources.lock.json" "$ROOT/sources.lock.json" && echo "pinned sources.lock.json updated; commit it"
     $K delete pod "$POD" --wait=false
     ;;
   port-forward) $K port-forward svc/qdm-serve 8000:8000 ;;
-  *) sed -n '2,24p' "$0"; exit 2 ;;
+  *) sed -n '2,25p' "$0"; exit 2 ;;
 esac
