@@ -171,13 +171,13 @@ def rss_gb() -> float | None:
     return None
 
 
-def log_event(output, event: str, **fields) -> None:
+def log_event(output, event: str, any_rank: bool = False, **fields) -> None:
     """Append one line to <run>/events.jsonl: the run's timeline across pods and nodes.
 
     The file is what makes a preempted run auditable after the fact: when each pod started,
     how long it took to reach its first step, which checkpoint it resumed from, and how far the
     previous pod got. Rank 0 only; never raises (a full disk must not kill training)."""
-    if not is_main_process():
+    if not (any_rank or is_main_process()):
         return
     row = {"t": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "ts": round(time.time(), 3), "event": event,
            "pod": os.environ.get("HOSTNAME"), "node": os.environ.get("NODE_NAME"), **fields}
@@ -238,7 +238,7 @@ def install_watchdog(TrainerCallback, output=None):
             if idle > STALL_SECONDS:
                 sys.stderr.write(f"\nWATCHDOG: no step for {idle:.0f}s after step {hb.step}; dumping stacks and exiting 3\n")
                 if output is not None:
-                    log_event(output, "watchdog", step=hb.step, idle_seconds=round(idle))
+                    log_event(output, "watchdog", any_rank=True, step=hb.step, idle_seconds=round(idle))  # whichever rank fires first
                 faulthandler.dump_traceback(all_threads=True)
                 sys.stderr.flush()
                 os._exit(3)
