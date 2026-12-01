@@ -1,0 +1,82 @@
+{
+  "provider": "local",
+  "model": "/work/runs/jasmine-1-4b/merged",
+  "adapter": null,
+  "records": "/work/data/v1/records/test_frame.jsonl",
+  "records_sha256": "cefbf710473ed56fa15c2a291c6bed01a37861bb913d1b36fe2f55a1fd982773",
+  "n": 4360,
+  "errors": 0,
+  "wall_seconds": 197.0,
+  "summary": {
+    "n": 4360,
+    "valid_rate": 1.0,
+    "accuracy": 0.8451834862385321,
+    "mean_confidence": 0.9217370613042367,
+    "ece": 0.07655357506570466,
+    "brier": 0.22477083737724995,
+    "by_kind": {
+      "choice": {
+        "n": 2335,
+        "accuracy": 0.8441113490364026,
+        "ece": 0.07408527000557938,
+        "brier": 0.22911970323639078
+      },
+      "noul": {
+        "n": 1713,
+        "accuracy": 0.9322825452422651,
+        "ece": 0.0431507459977045,
+        "brier": 0.11043885010346591
+      },
+      "score": {
+        "n": 312,
+        "accuracy": 0.375,
+        "ece": 0.2977407730351656,
+        "brier": 0.8199506207711694
+      }
+    },
+    "score": {
+      "n": 312,
+      "within_one": 0.8461538461538461,
+      "mae_argmax": 0.8108974358974359,
+      "mae_expected": 0.8325453593914482
+    },
+    "by_family": {
+      "criterion_check": {
+        "n": 880,
+        "accuracy": 0.9443181818181818,
+        "ece": 0.038767656819386966,
+        "brier": 0.09025751788608051
+      },
+      "faithfulness": {
+        "n": 573,
+        "accuracy": 0.8830715532286213,
+        "ece": 0.07408572465545431,
+        "brier": 0.19154462543001383
+      },
+      "pairwise_preference": {
+        "n": 1188,
+        "accuracy": 0.7062289562289562,
+        "ece": 0.13901827336361117,
+        "brier": 0.4273227805900728
+      },
+      "policy_routing": {
+        "n": 970,
+        "accuracy": 0.9845360824742269,
+        "ece": 0.013836516055864253,
+        "brier": 0.028180523486189685
+      },
+      "rubric_score": {
+        "n": 312,
+        "accuracy": 0.375,
+        "ece": 0.2977407730351656,
+        "brier": 0.8199506207711694
+      },
+      "tool_call": {
+        "n": 437,
+        "accuracy": 1.0,
+        "ece": 2.637880617717414e-06,
+        "brier": 1.1544854402543081e-10
+      }
+    }
+  }
+}
