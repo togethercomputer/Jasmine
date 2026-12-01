@@ -10,7 +10,10 @@ events saved by scripts/record_events.py. Output is safe to commit and publish: 
 renamed pod-1.., node-A.., and no addresses, volume names or raw event messages are kept.
 
 Per pod: when it started, how long the environment, tokenization and first step took, where it
-resumed, how far it got, and why it ended. Totals: wall clock, training time, start-up overhead,
+resumed, how far it got, and why it ended: completed, node reclaimed (a preemption notice on its
+node), out of memory (a kernel OOM kill on its node), stall watchdog or stalled (silent for ten
+minutes or more before its replacement started), pod deleted, failed before training, or
+interrupted when nothing explains it. Totals: wall clock, training time, start-up overhead,
 steps redone after resumes, and the share of wall clock that was productive.
 """
 from __future__ import annotations
@@ -23,6 +26,8 @@ import sys
 
 RECLAIM_REASONS = ("TogetherPreemptionNotified",)
 RECLAIM_WINDOW = 420  # a pod's last sign of life must fall within this many seconds of the notice on its node
+OOM_WINDOW = 120      # the trainer logs every 50 steps, so its last line is at most a minute before the kernel's kill
+STALL_GAP = 600       # silent for this long before its replacement started: the pod was alive and not training
 
 
 def read_jsonl(path: Path) -> list[dict]:
@@ -61,7 +66,7 @@ def summarize(events: list[dict], cluster_events: list[dict] | None = None) -> d
         if name not in by_name:
             node = e.get("node") or "unknown"
             nodes.setdefault(node, "node-" + string.ascii_uppercase[len(nodes) % 26])
-            by_name[name] = {"pod": f"pod-{len(pods) + 1}", "node": nodes[node], "_node": node, "start_ts": e["ts"], "start": e.get("t"),
+            by_name[name] = {"pod": f"pod-{len(pods) + 1}", "node": nodes[node], "_node": node, "_name": name, "start_ts": e["ts"], "start": e.get("t"),
                              "launch": e.get("launch"), "checkpoints": 0, "end": "interrupted"}
             pods.append(by_name[name])
         p = by_name[name]
@@ -91,13 +96,29 @@ def summarize(events: list[dict], cluster_events: list[dict] | None = None) -> d
         elif kind == "exported_r2":
             p["exported_to_object_storage"] = True
 
-    notices = [(_iso_to_ts(c.get("t")), c.get("name")) for c in (cluster_events or []) if c.get("reason") in RECLAIM_REASONS]
+    cluster_events = cluster_events or []
+    notices = [(_iso_to_ts(c.get("t")), c.get("name")) for c in cluster_events if c.get("reason") in RECLAIM_REASONS]
+    ooms = [(_iso_to_ts(c.get("t")), c.get("name")) for c in cluster_events if c.get("kind") == "Node" and c.get("reason") == "OOMKilling"]
+    deleted = {c.get("name") for c in cluster_events if c.get("kind") == "Pod" and c.get("reason") == "Killing"}
+
+    def near(marks, p, window):
+        # on this pod's node, after it started, and close to its last sign of life
+        return any(ts and node == p["_node"] and ts >= p["start_ts"] and abs(ts - p["last_ts"]) <= window for ts, node in marks)
+
     out_pods = []
     for i, p in enumerate(pods):
-        if p["end"] == "interrupted" and any(ts and node == p["_node"] and abs(ts - p["last_ts"]) <= RECLAIM_WINDOW for ts, node in notices):
-            p["end"] = "node reclaimed"
-        if p["end"] == "interrupted" and "first_step" not in p:
-            p["end"] = "failed before training"
+        if p["end"] == "interrupted":
+            nxt_start = pods[i + 1]["start_ts"] if i + 1 < len(pods) else None
+            if near(notices, p, RECLAIM_WINDOW):
+                p["end"] = "node reclaimed"
+            elif near(ooms, p, OOM_WINDOW):
+                p["end"] = "out of memory"
+            elif "first_step" in p and nxt_start and nxt_start - p["last_ts"] >= STALL_GAP:
+                p["end"] = "stalled"
+            elif p["_name"] in deleted:
+                p["end"] = "pod deleted"
+            elif "first_step" not in p:
+                p["end"] = "failed before training"
         row = {k: v for k, v in p.items() if not k.startswith("_") and not k.endswith("_ts") and v is not None}
         if "first_step_ts" in p and "last_step_ts" in p:
             row["train_seconds"] = round(p["last_step_ts"] - p["first_step_ts"])
@@ -109,8 +130,9 @@ def summarize(events: list[dict], cluster_events: list[dict] | None = None) -> d
         if i + 1 < len(pods):
             nxt = pods[i + 1]
             row["seconds_until_next_pod"] = round(nxt["start_ts"] - p["last_ts"])
-            if "last_step" in p and nxt.get("resumed_from_step") is not None:
-                row["steps_redone_after"] = max(0, p["last_step"] - nxt["resumed_from_step"])
+            resumed = next((q for q in pods[i + 1:] if "first_step" in q), None)  # the next pod that actually trained
+            if "last_step" in p and resumed:
+                row["steps_redone_after"] = max(0, p["last_step"] - (resumed["first_step"] - 1))
         out_pods.append(row)
 
     trained = [r for r in out_pods if "train_seconds" in r]
@@ -134,6 +156,16 @@ def summarize(events: list[dict], cluster_events: list[dict] | None = None) -> d
             "interruptions": ends,
         },
     }
+
+
+def load(run_dir: Path) -> dict | None:
+    """The summary for a run directory, or None without events. Cluster events are read from the run
+    directory (after `k8s/run.sh pull`) or from the volume root (in the cluster), whichever exists."""
+    events = run_dir / "events.jsonl"
+    if not events.is_file():
+        return None
+    cluster = next((c for c in (run_dir / "cluster-events.jsonl", run_dir.parent.parent / "cluster-events.jsonl") if c.is_file()), None)
+    return summarize(read_jsonl(events), read_jsonl(cluster) if cluster else None)
 
 
 def main(argv=None) -> int:

@@ -11,7 +11,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.export_run import build_model_card  # noqa: E402
-from scripts.run_timeline import summarize  # noqa: E402
+from scripts.run_timeline import load, summarize  # noqa: E402
 from train.train_lora import log_event  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,6 +54,35 @@ class TimelineTest(unittest.TestCase):
         self.assertTrue(0 < t["productive_fraction"] < 1)
         text = json.dumps(s)
         self.assertIsNone(re.search(r"train-aaaaa|train-bbbbb|gpu-node|xyz12", text))
+
+    def test_end_reasons_from_cluster_events_and_silence(self):
+        base, node = 1767225600, "gpu-node-xyz12-abcde"
+        def pod(name, t0, resume, steps):   # start, tokenized, then (offset, step) training events
+            rows = [ev(t0, "pod_start", name), ev(t0 + 10, "tokenized", name, seconds=5.0, resume_from=resume)]
+            rows += [ev(t0 + off, "first_step" if j == 0 else "step", name, step=step) for j, (off, step) in enumerate(steps)]
+            return rows
+        events = (pod("a", 0, None, [(20, 1), (100, 400)])                       # silent from 100 until b starts at 1000
+                  + pod("b", 1000, "checkpoint-250", [(20, 251), (100, 900)])    # kernel OOM kill on its node at 1130
+                  + pod("c", 1200, "checkpoint-1000", [])                         # deleted before it trained
+                  + pod("d", 1300, "checkpoint-1000", [])                         # died on its own before training
+                  + pod("e", 1400, "checkpoint-750", [(20, 751), (100, 1000)]) + [ev(1510, "done", "e")])
+        cluster = [{"t": "2026-01-01T00:18:50Z", "kind": "Node", "reason": "OOMKilling", "name": node},
+                   {"t": "2026-01-01T00:20:30Z", "kind": "Pod", "reason": "Killing", "name": "c"}]
+        s = summarize([dict(e, ts=e["ts"] + base) for e in events], cluster)
+        self.assertEqual([p["end"] for p in s["pods"]], ["stalled", "out of memory", "pod deleted", "failed before training", "completed"])
+        self.assertEqual(s["pods"][0]["steps_redone_after"], 150)
+        self.assertEqual(s["pods"][1]["steps_redone_after"], 150)   # measured against pod e, the next pod that trained
+        self.assertEqual(s["totals"]["steps_redone"], 300)
+
+    def test_load_reads_cluster_events_beside_the_run_or_at_the_volume_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "runs" / "r1"
+            run.mkdir(parents=True)
+            self.assertIsNone(load(run))
+            (run / "events.jsonl").write_text("\n".join(json.dumps(dict(e, ts=e["ts"] + 1767225600)) for e in EVENTS))
+            self.assertEqual(load(run)["pods"][0]["end"], "interrupted")
+            (Path(tmp) / "cluster-events.jsonl").write_text(json.dumps(CLUSTER[0]))
+            self.assertEqual(load(run)["pods"][0]["end"], "node reclaimed")
 
     def test_watchdog_event_is_written_from_any_rank(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"RANK": "5"}):

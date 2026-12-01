@@ -270,17 +270,21 @@ def build_model_card(repo: str, run_dir: Path, outputs: Path | None, timeline: d
     return "\n".join(md)
 
 
+def _load_timeline(run_dir: Path) -> dict | None:
+    try:
+        from scripts.run_timeline import load
+    except ImportError:  # run as a script from another directory
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from scripts.run_timeline import load
+    return load(run_dir)
+
+
 def export_hf(repo: str, run_dir: Path, outputs: Path | None, plan: list[tuple[Path, str]], private: bool) -> str:
     """Create the model repo, write the model card, and upload merged weights (root), the adapter and run records.
 
     The raw events.jsonl names pods and nodes, so it stays out of a public page; a sanitized summary goes instead."""
     from huggingface_hub import HfApi
-    try:
-        from scripts.run_timeline import read_jsonl, summarize
-    except ImportError:
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-        from scripts.run_timeline import read_jsonl, summarize
-    timeline = summarize(read_jsonl(run_dir / "events.jsonl")) if (run_dir / "events.jsonl").is_file() else None
+    timeline = _load_timeline(run_dir)
     api = HfApi()
     print("authenticated to Hugging Face as", api.whoami()["name"])
     api.create_repo(repo, repo_type="model", private=private, exist_ok=True)
@@ -317,9 +321,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     if args.card_only:
-        events = args.run_dir / "events.jsonl"
-        from scripts.run_timeline import read_jsonl, summarize
-        print(build_model_card(args.card_only, args.run_dir, args.outputs, summarize(read_jsonl(events)) if events.is_file() else None))
+        print(build_model_card(args.card_only, args.run_dir, args.outputs, _load_timeline(args.run_dir)))
         return 0
     plan = plan_files(args.run_dir, args.outputs)
     result = {"run": args.run_dir.name}
