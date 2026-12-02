@@ -93,11 +93,35 @@ forgets them after an hour and a run lasts longer. The trainer writes its own ti
 (pod start, environment ready, resume point, first step, every checkpoint, memory, end), so the
 cost of each interruption is measured rather than remembered.
 
-| Restart cost per interruption | First run | Rerun |
+| Restart cost per interruption | First run | Retrain |
 |---|---|---|
 | Environment | 5–8 min of `pip install` in every pod | built once (4 min 12 s), then 13–22 s to activate |
-| Pod start to first training step | 10–13 min | about 6 min |
-| Work redone | up to 500 steps | up to 250 steps |
+| Pod start to first training step | 10–13 min | 6–7 min |
+| Work redone | up to 500 steps | 100 and 250 steps (2% of the run) |
+
+### The retrain: no reclaims, same machinery
+
+The retrain ran on a second cluster that never reclaimed the node. Every interruption was ours, and
+the job absorbed each one the way it absorbs a reclaim. The sanitized timeline is
+`runs/jasmine-1-4b/timeline.json`.
+
+| Pod | Steps trained | Training time | What ended it |
+|---|---:|---:|---|
+| 1 | 0 → 6,600 | 98 min | stalled at the container memory limit |
+| 2 | 6,500 → 11,750 | 77 min | killed for memory, in the middle of a checkpoint save |
+| 3–5 | none | | failed on the half-written checkpoint |
+| 6 | 11,500 → 17,050, dev eval, merge | 90 min | finished |
+
+5 h 50 min from launch to merged weights, 74% of it productive steps. Three things it taught:
+
+- **A memory limit is a preemption you schedule for yourself.** Host memory climbs to about 16 GB
+  per rank over 5,000 steps and then flattens. Eight ranks at 16 GB is the 128Gi limit the manifest
+  used to carry, so every pod that ran long enough stalled or was killed there. The limit is now
+  600Gi on a node with about 900 GiB. Where the memory goes is still open.
+- **A kill can land inside a save.** The newest checkpoint directory held no weights, and three
+  retries failed on it before the resume logic learned to skip incomplete checkpoints (rule 2).
+- **An in-process watchdog is only as fast as the process.** It fired after ten minutes; the
+  starved pod took another 35 to exit. A liveness probe on the heartbeat is the stronger version.
 
 ## Storage: three tiers for three failures
 
@@ -196,6 +220,30 @@ over-confident, which is the expected SFT outcome; calibration fixes it to ECE 0
 synthetic families are saturated and should be made harder or down-weighted in the next mix.
 Training loss 0.138, dev loss 0.270 at the end of epoch 2.
 
+### Retrain: `jasmine-1-4b`
+
+Same recipe, data and seed on the second cluster. Full numbers: `outputs/jasmine-1-4b/report.json`.
+
+| Family | n | Accuracy | ECE raw → calibrated | Brier |
+|---|---:|---:|---:|---:|
+| policy_routing (synthetic, possible-worlds) | 970 | 0.985 | 0.014 → 0.011 | 0.028 |
+| criterion_check (MultiNLI, BoolQ, synthetic constraints) | 880 | 0.944 | 0.039 → 0.014 | 0.083 |
+| tool_call (synthetic defects) | 437 | 1.000 | 0.000 → 0.001 | 0.000 |
+| faithfulness (XSum) | 573 | 0.883 | 0.074 → 0.053 | 0.176 |
+| pairwise_preference (hh-rlhf, UltraFeedback) | 1,188 | 0.706 | 0.139 → 0.031 | 0.384 |
+| rubric_score (HelpSteer2, 0–4) | 312 | 0.375 exact, 0.846 within one | 0.298 → 0.080 | 0.692 |
+| **all** | 4,360 | 0.845 | 0.077 → 0.021 | 0.200 |
+
+The recipe reproduces: 0.845 against the first run's 0.843, calibrated ECE 0.021 against 0.022,
+training loss 0.142 and dev loss 0.274. Per-family differences between the two runs are small
+and have not been tested for significance. The paired comparison against Jev below was run on the
+first model and has not been repeated on the retrain.
+
+The retrained weights and their model page are on Hugging Face as `Jasmine-1-4B` (private while
+this repository is): merged weights at the root, the LoRA adapter under `adapter/`, and the run
+record, report, temperatures and timeline under `run/`. `k8s/run.sh export RUN owner/name` builds
+the page from the run's own records.
+
 ### Paired against Jev on tev1's public third-party suites
 
 Same frozen inputs and Jev 1.13 answers that tev1 published (`evaluation/public-third-party`),
@@ -215,7 +263,7 @@ gap is phishing, a family our data mix does not contain, where Jev trades four t
 for twelve times the false-positive rate. Nothing in these suites was used for training or tuning.
 
 The first run's weights were lost with its cluster (see above); `jasmine-1-4b` is the retrain,
-and its record lands in `runs/jasmine-1-4b/`.
+and its record is in `runs/jasmine-1-4b/`.
 
 ## Layout
 
