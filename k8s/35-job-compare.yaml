@@ -12,12 +12,17 @@ spec:
   template:
     spec:
       restartPolicy: Never
+      automountServiceAccountToken: false
       volumes:
         - {name: work, persistentVolumeClaim: {claimName: qdm-work}}
         - {name: src, configMap: {name: qdm-src}}
       containers:
         - name: compare
           image: python:3.12-slim
+          securityContext:   # least privilege: the job needs none of these (Broly / CIS checks)
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
           workingDir: /work
           env:
             - {name: RUN, value: qdm-4b-v0}

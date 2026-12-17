@@ -35,6 +35,10 @@ spec:
       containers:
         - name: recorder
           image: python:3.12-slim
+          securityContext:   # least privilege: the job needs none of these (Broly / CIS checks)
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
           command: ["bash", "-ceu"]
           args:
             - |

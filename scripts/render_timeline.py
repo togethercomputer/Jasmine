@@ -13,6 +13,8 @@ from pathlib import Path
 import sys
 from xml.sax.saxutils import escape
 
+QUOTE = {'"': "&quot;"}   # escape() alone leaves `"`, which would end an attribute value
+
 W, H = 880, 262
 X0, X1 = 36, 844
 BAR_Y, BAR_H = 128, 20
@@ -39,7 +41,7 @@ def render(spec: dict, theme: str) -> str:
         return X0 + ((minutes(hhmm) - t0) % 1440) / span * (X1 - X0)
 
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" '
-           f'aria-label="{escape(spec["title"])}: {escape(spec["subtitle"])}" font-family="{FONT}">',
+           f'aria-label="{escape(spec["title"], QUOTE)}: {escape(spec["subtitle"], QUOTE)}" font-family="{FONT}">',
            f'<rect x="0.5" y="0.5" width="{W - 1}" height="{H - 1}" rx="10" fill="{c["surface"]}" stroke="{c["border"]}"/>',
            f'<text x="{X0}" y="38" font-size="17" font-weight="600" fill="{c["text"]}">{escape(spec["title"])}</text>',
            f'<text x="{X0}" y="60" font-size="12.5" fill="{c["muted"]}">{escape(spec["subtitle"])}</text>']

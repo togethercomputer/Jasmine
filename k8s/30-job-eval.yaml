@@ -10,12 +10,17 @@ spec:
   template:
     spec:
       restartPolicy: Never
+      automountServiceAccountToken: false
       volumes:
         - {name: work, persistentVolumeClaim: {claimName: qdm-work}}
         - {name: src, configMap: {name: qdm-src}}
       containers:
         - name: eval
           image: pytorch/pytorch:2.5.1-cuda12.4-cudnn9-devel
+          securityContext:   # least privilege: the job needs none of these (Broly / CIS checks)
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
           workingDir: /work
           env:
             - {name: HF_HOME, value: /work/hf}

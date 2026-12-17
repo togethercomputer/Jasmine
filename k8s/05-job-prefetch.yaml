@@ -13,12 +13,17 @@ spec:
   template:
     spec:
       restartPolicy: Never
+      automountServiceAccountToken: false
       volumes:
         - {name: work, persistentVolumeClaim: {claimName: qdm-work}}
         - {name: src, configMap: {name: qdm-src}}
       containers:
         - name: prefetch
           image: python:3.12-slim
+          securityContext:   # least privilege: the job needs none of these (Broly / CIS checks)
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
           env:
             - {name: HF_HOME, value: /work/hf}
             - {name: MODEL, value: Qwen/Qwen3.5-4B}
@@ -31,6 +36,7 @@ spec:
             - {name: src, mountPath: /src}
           resources:
             requests: {cpu: "2", memory: 4Gi}
+            limits: {cpu: "4", memory: 8Gi}
           command: ["bash", "-ceu"]
           args:
             - |
