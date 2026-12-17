@@ -19,6 +19,7 @@ spec:
         - {name: work, persistentVolumeClaim: {claimName: qdm-work}}
         - {name: src, configMap: {name: qdm-src}}
         - {name: r2, secret: {secretName: qdm-r2, optional: true}}
+        - {name: hf, secret: {secretName: qdm-secrets, optional: true}}
       containers:
         - name: export
           image: python:3.12-slim
@@ -33,12 +34,12 @@ spec:
             - {name: PRIVATE, value: "1"}
             - {name: HF_HUB_ENABLE_HF_TRANSFER, value: "1"}
             - {name: TSA_R2, value: "http://tsa.tsa.svc.cluster.local:18080/r2"}
-            - name: HF_TOKEN
-              valueFrom: {secretKeyRef: {name: qdm-secrets, key: HF_TOKEN, optional: true}}
+            - {name: HF_TOKEN_PATH, value: /secrets/hf/HF_TOKEN}
           volumeMounts:
             - {name: work, mountPath: /work, subPath: qdm}
             - {name: src, mountPath: /src}
             - {name: r2, mountPath: /secrets/r2, readOnly: true}
+            - {name: hf, mountPath: /secrets/hf, readOnly: true}
           resources:
             requests: {cpu: "2", memory: 4Gi}
             limits: {cpu: "8", memory: 16Gi}

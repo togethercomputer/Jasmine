@@ -21,6 +21,7 @@ spec:
         - {name: src, configMap: {name: qdm-src}}
         - {name: shm, emptyDir: {medium: Memory, sizeLimit: 32Gi}}
         - {name: r2, secret: {secretName: qdm-r2, optional: true}}   # R2_ENDPOINT, R2_BUCKET, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
+        - {name: hf, secret: {secretName: qdm-secrets, optional: true}}
       containers:
         - name: train
           image: pytorch/pytorch:2.5.1-cuda12.4-cudnn9-devel
@@ -31,6 +32,7 @@ spec:
           workingDir: /work
           env:
             - {name: HF_HOME, value: /work/hf}
+            - {name: HF_TOKEN_PATH, value: /secrets/hf/HF_TOKEN}
             - {name: HF_HUB_OFFLINE, value: "1"}   # base model is prefetched; no Hub calls (8 ranks x N workers got rate-limited)
             - {name: DATASET, value: data/v1}
             - {name: RUN, value: qdm-4b-v0}
@@ -47,13 +49,12 @@ spec:
             - {name: TSA_R2, value: "http://tsa.tsa.svc.cluster.local:18080/r2"}   # accelerator route for the R2 source; export reads back through it
             - name: NODE_NAME
               valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
-            - name: HF_TOKEN
-              valueFrom: {secretKeyRef: {name: qdm-secrets, key: HF_TOKEN, optional: true}}
           volumeMounts:
             - {name: work, mountPath: /work, subPath: qdm}
             - {name: src, mountPath: /src}
             - {name: shm, mountPath: /dev/shm}
             - {name: r2, mountPath: /secrets/r2, readOnly: true}
+            - {name: hf, mountPath: /secrets/hf, readOnly: true}
           resources:
             # Host memory grows by roughly 20 MB per optimizer step across 8 ranks (see docs/06-runbook.md).
             # At a 128Gi limit every pod stalled in kernel reclaim or was OOM-killed after 5,000-6,600 steps.
