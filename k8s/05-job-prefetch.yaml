@@ -17,6 +17,7 @@ spec:
       volumes:
         - {name: work, persistentVolumeClaim: {claimName: qdm-work}}
         - {name: src, configMap: {name: qdm-src}}
+        - {name: hf, secret: {secretName: qdm-secrets, optional: true}}
       containers:
         - name: prefetch
           image: python:3.12-slim
@@ -26,14 +27,14 @@ spec:
             seccompProfile: {type: RuntimeDefault}
           env:
             - {name: HF_HOME, value: /work/hf}
+            - {name: HF_TOKEN_PATH, value: /secrets/hf/HF_TOKEN}
             - {name: MODEL, value: Qwen/Qwen3.5-4B}
             - {name: REVISION, value: ""}
             - {name: TSA_HF, value: ""}
-            - name: HF_TOKEN
-              valueFrom: {secretKeyRef: {name: qdm-secrets, key: HF_TOKEN, optional: true}}
           volumeMounts:
             - {name: work, mountPath: /work, subPath: qdm}
             - {name: src, mountPath: /src}
+            - {name: hf, mountPath: /secrets/hf, readOnly: true}
           resources:
             requests: {cpu: "2", memory: 4Gi}
             limits: {cpu: "4", memory: 8Gi}
