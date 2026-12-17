@@ -18,6 +18,8 @@ sha256, small files against their git blob sha1. transformers then loads the sna
 from __future__ import annotations
 
 import argparse
+import pathlib
+import re
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
@@ -48,6 +50,9 @@ def fetch_file(endpoint: str, repo: str, commit: str, sibling: dict, dest: Path,
     """Download one file through the accelerator, verify size and content hash, move into place."""
     name, size = sibling["rfilename"], sibling["size"]
     kind, want = expected_hash(sibling)
+    parts = pathlib.PurePosixPath(name).parts
+    if not parts or name.startswith("/") or any(part in ("..", "") for part in parts):
+        raise RuntimeError(f"refusing file name outside the snapshot: {name!r}")   # the listing is data from the network
     target = dest / name
     if target.is_file() and target.stat().st_size == size:
         return 0  # already present from an earlier, verified pull
@@ -72,6 +77,8 @@ def pull(repo: str, revision: str, endpoint: str, cache: Path, workers: int = 8,
     t0 = time.monotonic()
     info = api_json(endpoint, f"/api/models/{repo}/revision/{urllib.parse.quote(revision, safe='')}?blobs=true", opener)
     commit = info["sha"]
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise RuntimeError(f"unexpected commit id from the listing: {commit!r}")
     repo_dir = cache / ("models--" + repo.replace("/", "--"))
     dest = repo_dir / "snapshots" / commit
     with ThreadPoolExecutor(max_workers=workers) as pool:
