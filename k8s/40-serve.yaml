@@ -50,3 +50,15 @@ metadata:
 spec:
   selector: {app: qdm-serve}
   ports: [{port: 8000, targetPort: 8000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: qdm-serve
+  namespace: qdm
+spec:
+  podSelector: {matchLabels: {app: qdm-serve}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {}}]   # pods in this namespace, i.e. the compare job; `k8s/run.sh port-forward` is not filtered
+      ports: [{port: 8000, protocol: TCP}]
