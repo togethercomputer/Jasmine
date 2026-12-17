@@ -11,16 +11,16 @@ spec:
     metadata: {labels: {app: qdm-serve}}
     spec:
       automountServiceAccountToken: false
+      securityContext: {seccompProfile: {type: RuntimeDefault}}
       volumes:
         - {name: work, persistentVolumeClaim: {claimName: qdm-work}}
         - {name: shm, emptyDir: {medium: Memory, sizeLimit: 16Gi}}
       containers:
         - name: vllm
-          image: vllm/vllm-openai:v0.35.0   # pin a release; `latest` changes under you
+          image: vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56   # pin a release; `latest` changes under you
           securityContext:   # least privilege: the job needs none of these (Broly / CIS checks)
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}
-            seccompProfile: {type: RuntimeDefault}
           # structured output backend is auto (xgrammar) in current vLLM; the old --guided-decoding-backend flag is gone
           args: ["/work/runs/qdm-4b-v0/merged", "--served-model-name", "qdm-4b-v0",
                  "--max-model-len", "8192", "--enable-prefix-caching", "--max-logprobs", "24",

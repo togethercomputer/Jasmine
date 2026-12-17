@@ -16,6 +16,7 @@ spec:
     spec:
       restartPolicy: Never
       automountServiceAccountToken: false
+      securityContext: {seccompProfile: {type: RuntimeDefault}}
       volumes:
         - {name: work, persistentVolumeClaim: {claimName: qdm-work}}
         - {name: src, configMap: {name: qdm-src}}
@@ -24,11 +25,10 @@ spec:
         - {name: hf, secret: {secretName: qdm-secrets, optional: true}}
       containers:
         - name: train
-          image: pytorch/pytorch:2.5.1-cuda12.4-cudnn9-devel
+          image: pytorch/pytorch:2.5.1-cuda12.4-cudnn9-devel@sha256:14611869895df612b7b07227d5925f30ec3cd6673bad58ce3d84ed107950e014
           securityContext:   # least privilege: the job needs none of these (Broly / CIS checks)
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}
-            seccompProfile: {type: RuntimeDefault}
           workingDir: /work
           env:
             - {name: HF_HOME, value: /work/hf}
