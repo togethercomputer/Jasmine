@@ -127,12 +127,18 @@ def messages(record: dict) -> list[dict]:
     return out
 
 
-def request_body(record: dict, model: str, top_logprobs: int | None = None) -> dict:
-    """Together chat-completions body for one decision.
+DIALECTS = ("together", "vllm")
+
+
+def request_body(record: dict, model: str, top_logprobs: int | None = None, dialect: str = "together") -> dict:
+    """Chat-completions body for one decision.
 
     Defaults match tev1: temperature 0, max_tokens 8, regex-constrained to the option letters,
     thinking disabled. `top_logprobs` defaults to the option count (capped) so `qdm.probs`
     can recover the full distribution over letters from the first generated token.
+    Only the regex constraint's spelling differs by server: Together takes it as
+    `response_format {type: regex}`, vLLM as `structured_outputs {regex}`. Prompt bytes,
+    sampling and logprob fields are identical, so decisions are comparable across dialects.
     """
     rec = validate_record(record)
     labels = [o["label"] for o in rec["options"]]
@@ -140,10 +146,17 @@ def request_body(record: dict, model: str, top_logprobs: int | None = None) -> d
         top_logprobs = min(len(labels), TOP_LOGPROBS_CAP)
     if not 1 <= top_logprobs <= TOP_LOGPROBS_CAP:
         raise ContractError(f"top_logprobs must be 1–{TOP_LOGPROBS_CAP}")
-    return {"model": model, "messages": messages({k: v for k, v in rec.items() if k not in ("answer", "answer_key")}),
+    if dialect not in DIALECTS:
+        raise ContractError(f"dialect must be one of {DIALECTS}")
+    pattern = "(" + "|".join(labels) + ")"
+    body = {"model": model, "messages": messages({k: v for k, v in rec.items() if k not in ("answer", "answer_key")}),
             "temperature": 0, "max_tokens": 8, "logprobs": True, "top_logprobs": top_logprobs,
-            "response_format": {"type": "regex", "pattern": "(" + "|".join(labels) + ")"},
             "chat_template_kwargs": {"enable_thinking": False}}
+    if dialect == "vllm":
+        body["structured_outputs"] = {"regex": pattern}
+    else:
+        body["response_format"] = {"type": "regex", "pattern": pattern}
+    return body
 
 
 def select(text: str, options: list[dict]) -> dict:

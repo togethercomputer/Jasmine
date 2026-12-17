@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 262" width="880" height="262" role="img" aria-label="One evening on preemptible H100s: First run: 17,050 steps on 8 GPUs. Four node reclaims, 6 h 9 min of wall clock, 77% of it training." font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<rect x="0.5" y="0.5" width="879" height="261" rx="10" fill="#0d1117" stroke="#30363d"/>
+<text x="36" y="38" font-size="17" font-weight="600" fill="#efefef">One evening on preemptible H100s</text>
+<text x="36" y="60" font-size="12.5" fill="#9c9c9c">First run: 17,050 steps on 8 GPUs. Four node reclaims, 6 h 9 min of wall clock, 77% of it training.</text>
+<line x1="123.6" y1="118" x2="123.6" y2="158" stroke="#262c34" stroke-width="1"/>
+<text x="123.6" y="174" font-size="11" fill="#9c9c9c" text-anchor="middle">19:00</text>
+<line x1="255.0" y1="118" x2="255.0" y2="158" stroke="#262c34" stroke-width="1"/>
+<text x="255.0" y="174" font-size="11" fill="#9c9c9c" text-anchor="middle">20:00</text>
+<line x1="386.4" y1="118" x2="386.4" y2="158" stroke="#262c34" stroke-width="1"/>
+<text x="386.4" y="174" font-size="11" fill="#9c9c9c" text-anchor="middle">21:00</text>
+<line x1="517.7" y1="118" x2="517.7" y2="158" stroke="#262c34" stroke-width="1"/>
+<text x="517.7" y="174" font-size="11" fill="#9c9c9c" text-anchor="middle">22:00</text>
+<line x1="649.1" y1="118" x2="649.1" y2="158" stroke="#262c34" stroke-width="1"/>
+<text x="649.1" y="174" font-size="11" fill="#9c9c9c" text-anchor="middle">23:00</text>
+<line x1="780.5" y1="118" x2="780.5" y2="158" stroke="#262c34" stroke-width="1"/>
+<text x="780.5" y="174" font-size="11" fill="#9c9c9c" text-anchor="middle">00:00</text>
+<text x="844" y="174" font-size="11" fill="#9c9c9c" text-anchor="end">UTC</text>
+<rect x="37.0" y="128" width="26.5" height="20" rx="4" fill="#3a424d"/>
+<rect x="65.5" y="128" width="177.6" height="20" rx="4" fill="#4AA3E8"/>
+<text x="65.5" y="112" font-size="11" fill="#9c9c9c">from step 0</text>
+<rect x="245.0" y="128" width="24.3" height="20" rx="4" fill="#3a424d"/>
+<rect x="271.3" y="128" width="103.1" height="20" rx="4" fill="#4AA3E8"/>
+<text x="271.3" y="112" font-size="11" fill="#9c9c9c">from 5,000</text>
+<rect x="376.4" y="128" width="15.5" height="20" rx="4" fill="#3a424d"/>
+<rect x="393.9" y="128" width="65.9" height="20" rx="4" fill="#4AA3E8"/>
+<text x="393.9" y="112" font-size="11" fill="#9c9c9c">from 7,500</text>
+<rect x="461.8" y="128" width="24.3" height="20" rx="4" fill="#3a424d"/>
+<rect x="488.1" y="128" width="236.7" height="20" rx="4" fill="#4AA3E8"/>
+<text x="488.1" y="112" font-size="11" fill="#9c9c9c">from 9,000</text>
+<rect x="726.8" y="128" width="30.8" height="20" rx="4" fill="#3a424d"/>
+<rect x="759.6" y="128" width="83.4" height="20" rx="4" fill="#4AA3E8"/>
+<text x="759.6" y="112" font-size="11" fill="#9c9c9c">from 15,000</text>
+<line x1="244.0" y1="124" x2="244.0" y2="152" stroke="#FC4C02" stroke-width="2"/>
+<circle cx="244.0" cy="122" r="5" fill="#FC4C02" stroke="#0d1117" stroke-width="2"/>
+<text x="244.0" y="192" font-size="11" fill="#efefef" text-anchor="middle">19:55</text>
+<line x1="375.4" y1="124" x2="375.4" y2="152" stroke="#FC4C02" stroke-width="2"/>
+<circle cx="375.4" cy="122" r="5" fill="#FC4C02" stroke="#0d1117" stroke-width="2"/>
+<text x="375.4" y="192" font-size="11" fill="#efefef" text-anchor="middle">20:55</text>
+<line x1="460.8" y1="124" x2="460.8" y2="152" stroke="#FC4C02" stroke-width="2"/>
+<circle cx="460.8" cy="122" r="5" fill="#FC4C02" stroke="#0d1117" stroke-width="2"/>
+<text x="460.8" y="192" font-size="11" fill="#efefef" text-anchor="middle">21:34</text>
+<line x1="725.8" y1="124" x2="725.8" y2="152" stroke="#FC4C02" stroke-width="2"/>
+<circle cx="725.8" cy="122" r="5" fill="#FC4C02" stroke="#0d1117" stroke-width="2"/>
+<text x="725.8" y="192" font-size="11" fill="#efefef" text-anchor="middle">23:35</text>
+<rect x="36" y="223" width="14" height="10" rx="2" fill="#4AA3E8"/>
+<text x="56" y="232" font-size="12" fill="#efefef">training</text>
+<rect x="128" y="223" width="14" height="10" rx="2" fill="#3a424d"/>
+<text x="148" y="232" font-size="12" fill="#efefef">restart: new pod, setup, steps redone since the checkpoint</text>
+<circle cx="504" cy="228" r="5" fill="#FC4C02"/>
+<text x="516" y="232" font-size="12" fill="#efefef">node reclaimed (time below)</text>
+<text x="844" y="250" font-size="10.5" fill="#9c9c9c" text-anchor="end">Times are from the run's logs, rounded to the minute.</text>
+</svg>

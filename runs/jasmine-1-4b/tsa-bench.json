@@ -1,0 +1,15 @@
+{
+  "what": "Full snapshot of Qwen/Qwen3.5-4B@851bf6e8 (14 files, 9,342,907,469 bytes) pulled from a CPU pod on a GPU node into the pod's local disk, 16 parallel streams.",
+  "when": "2026-11-30, Together GPU Cluster, 2 preemptible 8xH100 nodes, Together Storage Accelerator with its Hugging Face backend enabled",
+  "results": [
+    {"path": "huggingface.co direct (huggingface_hub 2.5 snapshot_download)", "seconds": 14.2, "gb_per_s": 0.66},
+    {"path": "through TSA, cold cache (scripts/tsa_pull.py)", "seconds": 18.6, "gb_per_s": 0.50},
+    {"path": "through TSA, cached, run 1", "seconds": 9.3, "gb_per_s": 1.01},
+    {"path": "through TSA, cached, run 2", "seconds": 9.4, "gb_per_s": 1.00}
+  ],
+  "notes": [
+    "The cached pull includes sha256 verification of every byte in the client, which bounds its speed.",
+    "TSA's /resolve responses carry no ETag or X-Linked-ETag, so huggingface_hub and datasets refuse HF_ENDPOINT=<TSA>; tsa_pull.py reads the file list from the proxied Hub API and verifies sha256 / git sha1 instead.",
+    "Single measurement per path except the cached pull; treat as indicative, not a benchmark."
+  ]
+}

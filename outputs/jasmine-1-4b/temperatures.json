@@ -1,0 +1,13 @@
+{
+  "temperatures": {
+    "choice": 1.9302740521174706,
+    "score": 2.5782171371173987,
+    "noul": 1.5698084549610063
+  },
+  "fit_on": "/work/outputs/jasmine-1-4b/dev/results.jsonl",
+  "n": 8091,
+  "ece_before": 0.09519055174110462,
+  "ece_after": 0.01754224870375842,
+  "brier_before": 0.2955999122047982,
+  "brier_after": 0.26440182364251286
+}

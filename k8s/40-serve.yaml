@@ -1,0 +1,52 @@
+# Stage 6: vLLM serving of the merged model, OpenAI-compatible on port 8000 inside the cluster.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qdm-serve
+  namespace: qdm
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: qdm-serve}}
+  template:
+    metadata: {labels: {app: qdm-serve}}
+    spec:
+      automountServiceAccountToken: false
+      volumes:
+        - {name: work, persistentVolumeClaim: {claimName: qdm-work}}
+        - {name: shm, emptyDir: {medium: Memory, sizeLimit: 16Gi}}
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:v0.35.0   # pin a release; `latest` changes under you
+          securityContext:   # least privilege: the job needs none of these (Broly / CIS checks)
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          # structured output backend is auto (xgrammar) in current vLLM; the old --guided-decoding-backend flag is gone
+          args: ["/work/runs/qdm-4b-v0/merged", "--served-model-name", "qdm-4b-v0",
+                 "--max-model-len", "8192", "--enable-prefix-caching", "--max-logprobs", "24",
+                 "--dtype", "bfloat16", "--port", "8000"]
+          ports: [{containerPort: 8000}]
+          volumeMounts:
+            - {name: work, mountPath: /work, subPath: qdm, readOnly: true}
+            - {name: shm, mountPath: /dev/shm}
+          resources:
+            requests: {cpu: "4", memory: 32Gi, nvidia.com/gpu: 1}
+            limits: {cpu: "8", memory: 64Gi, nvidia.com/gpu: 1}
+          readinessProbe:
+            httpGet: {path: /health, port: 8000}
+            initialDelaySeconds: 60
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: 8000}
+            initialDelaySeconds: 300   # model load on a cold NVMe cache can take minutes
+            periodSeconds: 30
+            failureThreshold: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: qdm-serve
+  namespace: qdm
+spec:
+  selector: {app: qdm-serve}
+  ports: [{port: 8000, targetPort: 8000}]

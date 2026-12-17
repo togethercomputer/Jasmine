@@ -1,0 +1,13 @@
+{
+  "temperatures": {
+    "choice": 1.9107688901764814,
+    "score": 2.583659403210427,
+    "noul": 1.5704767630545697
+  },
+  "fit_on": "/work/outputs/qdm-4b-v0/dev/results.jsonl",
+  "n": 8091,
+  "ece_before": 0.09554134120886353,
+  "ece_after": 0.020625319067574394,
+  "brier_before": 0.2925044615432068,
+  "brier_after": 0.262828864796721
+}

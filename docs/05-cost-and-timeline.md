@@ -13,7 +13,7 @@ everything below scales from that and from its measured serving profile.
 | Stage 3 RL (only with an outcome signal) | ~$1–5k | GRPO on the RL service, 4B, short rollouts (one token), cost is dominated by prefill of long states |
 | Evaluation passes against our endpoint | tens of dollars | 10k decisions at ~200 input tokens is ~2M tokens |
 | Jev paired comparison | single-digit dollars | tev1's full third-party rerun cost $0.047 on Jev |
-| Dedicated endpoint during development | 1x H100 hourly rate × hours up | Tev1 serves at ~159 decisions/s per H100 |
+| Dedicated endpoint during development | 1x H100 hourly rate × hours up | one output token per decision; measure throughput on your own endpoint |
 
 ## People and labels
 

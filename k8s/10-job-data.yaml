@@ -1,0 +1,54 @@
+# Stage 1-2: pin sources, fetch, build, validate, render. CPU only; needs huggingface.co.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: qdm-data
+  namespace: qdm
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      volumes:
+        - {name: work, persistentVolumeClaim: {claimName: qdm-work}}
+        - {name: src, configMap: {name: qdm-src}}
+      containers:
+        - name: data
+          image: python:3.12-slim
+          securityContext:   # least privilege: the job needs none of these (Broly / CIS checks)
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          workingDir: /work
+          env:
+            - {name: HF_HOME, value: /work/hf}
+            - {name: QDM_CACHE, value: /work/cache}
+            - {name: DATASET, value: data/v1}
+            - {name: TOKENIZER, value: Qwen/Qwen3.5-4B}
+            - {name: MAX_SEQ_LEN, value: "8192"}
+            - name: HF_TOKEN
+              valueFrom: {secretKeyRef: {name: qdm-secrets, key: HF_TOKEN, optional: true}}
+          volumeMounts:
+            - {name: work, mountPath: /work, subPath: qdm}
+            - {name: src, mountPath: /src}
+          resources:
+            requests: {cpu: "4", memory: 16Gi}
+            limits: {cpu: "8", memory: 32Gi}
+          command: ["bash", "-ceu"]
+          args:
+            - |
+              apt-get update -qq && apt-get install -y -qq --no-install-recommends git > /dev/null
+              rm -rf /work/code && mkdir -p /work/code && tar -xzf /src/src.tar.gz -C /work/code
+              cd /work/code
+              pip install -q -e ".[data]" "transformers>=4.57" sentencepiece   # tokenizer only, no torch
+              python scripts/lock_sources.py
+              cp sources.lock.json /work/sources.lock.json          # pinned lock, copy back into git
+              python scripts/fetch_sources.py
+              rm -rf "/work/$DATASET"
+              python scripts/build_dataset.py --output "/work/$DATASET" --strict
+              python scripts/validate_dataset.py "/work/$DATASET" > /dev/null
+              python -m qdm.data.render "/work/$DATASET" --tokenizer "$TOKENIZER" --max-seq-len "$MAX_SEQ_LEN"
+              python scripts/sample_test_frame.py "/work/$DATASET" --per-family 350 --output "/work/$DATASET/test"
+              echo "DATA OK: /work/$DATASET"; cat "/work/$DATASET/instruction/lengths.json"

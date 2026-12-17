@@ -1,0 +1,49 @@
+# Stage 5: dev eval -> temperatures -> test_frame eval -> report. One GPU, local logits.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: qdm-eval
+  namespace: qdm
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 172800
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      volumes:
+        - {name: work, persistentVolumeClaim: {claimName: qdm-work}}
+        - {name: src, configMap: {name: qdm-src}}
+      containers:
+        - name: eval
+          image: pytorch/pytorch:2.5.1-cuda12.4-cudnn9-devel
+          securityContext:   # least privilege: the job needs none of these (Broly / CIS checks)
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          workingDir: /work
+          env:
+            - {name: HF_HOME, value: /work/hf}
+            - {name: HF_HUB_OFFLINE, value: "1"}   # base model is prefetched; no Hub calls (8 ranks x N workers got rate-limited)
+            - {name: DATASET, value: data/v1}
+            - {name: RUN, value: qdm-4b-v0}
+            - {name: TEST_SPLIT, value: test_frame}   # switch to "test" once human labels are imported
+          volumeMounts:
+            - {name: work, mountPath: /work, subPath: qdm}
+            - {name: src, mountPath: /src}
+          resources:
+            requests: {cpu: "4", memory: 32Gi, nvidia.com/gpu: 1}
+            limits: {cpu: "8", memory: 64Gi, nvidia.com/gpu: 1}
+          command: ["bash", "-ceu"]
+          args:
+            - |
+              rm -rf /work/code && mkdir -p /work/code && tar -xzf /src/src.tar.gz -C /work/code
+              cd /work/code
+              . k8s/env.sh   # the environment the run was trained with, from the volume
+              OUT="/work/outputs/$RUN"; rm -rf "$OUT"; mkdir -p "$OUT"
+              M="/work/runs/$RUN/merged"; R="/work/$DATASET/records"
+              python -m qdm.evaluate --provider local --model "$M" --records "$R/dev.jsonl" --output "$OUT/dev" --batch-size 16
+              python -m qdm.calibrate "$OUT/dev/results.jsonl" --output "$OUT/temperatures.json"
+              python -m qdm.evaluate --provider local --model "$M" --records "$R/$TEST_SPLIT.jsonl" --output "$OUT/$TEST_SPLIT" --batch-size 16
+              python -m qdm.report "$OUT/$TEST_SPLIT/results.jsonl" --calibrate "$OUT/dev/results.jsonl" | tee "$OUT/report.json"
+              echo "EVAL OK: $OUT"

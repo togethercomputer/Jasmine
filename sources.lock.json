@@ -1,0 +1,174 @@
+{
+  "schema": 1,
+  "note": "revision null = unpinned. Run `python scripts/lock_sources.py` with Hugging Face reachable to pin commit shas, then commit this file. Licenses are recorded metadata, not a redistribution decision; see docs/02-data-recipe.md.",
+  "tokenizer": {
+    "repo": "Qwen/Qwen3.5-4B",
+    "revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
+    "note": "Used only to render prompts and count tokens. The training base model must use the same template."
+  },
+  "sources": {
+    "helpsteer2": {
+      "repo": "nvidia/HelpSteer2",
+      "revision": "990b2711a36180dd19d9c94b8627844866f8982a",
+      "config": null,
+      "splits": {
+        "train": "train",
+        "dev": "validation"
+      },
+      "families": [
+        "rubric_score",
+        "pairwise_preference"
+      ],
+      "label_tier": "human",
+      "license": "cc-by-4.0",
+      "fields": [
+        "prompt",
+        "response",
+        "helpfulness",
+        "correctness",
+        "coherence",
+        "complexity",
+        "verbosity"
+      ]
+    },
+    "hh_rlhf": {
+      "repo": "Anthropic/hh-rlhf",
+      "revision": "09be8c5bbc57cb3887f3a9732ad6aa7ec602a1fa",
+      "config": null,
+      "splits": {
+        "train": "train",
+        "dev": "test"
+      },
+      "families": [
+        "pairwise_preference"
+      ],
+      "label_tier": "human",
+      "license": "mit",
+      "fields": [
+        "chosen",
+        "rejected"
+      ]
+    },
+    "ultrafeedback_binarized": {
+      "repo": "HuggingFaceH4/ultrafeedback_binarized",
+      "revision": "3949bf5f8c17c394422ccfab0c31ea9c20bdeb85",
+      "config": null,
+      "splits": {
+        "train": "train_prefs",
+        "dev": "test_prefs"
+      },
+      "families": [
+        "pairwise_preference"
+      ],
+      "label_tier": "llm",
+      "license": "mit",
+      "fields": [
+        "prompt",
+        "chosen",
+        "rejected",
+        "score_chosen",
+        "score_rejected"
+      ]
+    },
+    "xsum_factuality": {
+      "repo": "google-research-datasets/xsum_hallucination_annotations",
+      "revision": "4abdbb2c807cb93c1df1188a1992d20a55cdcc34",
+      "loader": "github_csv",
+      "github": {
+        "owner": "google-research-datasets",
+        "repo": "xsum_hallucination_annotations",
+        "path": "factuality_annotations_xsum_summaries.csv"
+      },
+      "splits": {
+        "train": "all"
+      },
+      "families": [
+        "faithfulness"
+      ],
+      "label_tier": "human",
+      "license": "cc-by-4.0",
+      "fields": [
+        "bbcid",
+        "system",
+        "summary",
+        "is_factual",
+        "worker_id"
+      ],
+      "note": "The Hugging Face mirror (xsum_factuality) is a loading script, which current `datasets` refuses; the CSV is read from the upstream repo at a pinned commit. Articles are joined from EdinburghNLP/xsum by bbcid in fetch_sources.py."
+    },
+    "xsum": {
+      "repo": "EdinburghNLP/xsum",
+      "revision": "7d4d486c2f8ef850b1a11aead99b894ff3dd7da9",
+      "config": null,
+      "splits": {
+        "all": "train+validation+test"
+      },
+      "families": [
+        "faithfulness"
+      ],
+      "label_tier": "join-only",
+      "license": "mit (loader); article text subject to BBC terms",
+      "fields": [
+        "id",
+        "document",
+        "summary"
+      ]
+    },
+    "multi_nli": {
+      "repo": "nyu-mll/multi_nli",
+      "revision": "da70db2af9d09693783c3320c4249840212ee221",
+      "config": null,
+      "splits": {
+        "train": "train",
+        "dev": "validation_matched"
+      },
+      "families": [
+        "faithfulness"
+      ],
+      "label_tier": "human",
+      "license": "mixed (cc-by-3.0, cc-by-sa-3.0, mit, other)",
+      "fields": [
+        "premise",
+        "hypothesis",
+        "label"
+      ]
+    },
+    "boolq": {
+      "repo": "google/boolq",
+      "revision": "35b264d03638db9f4ce671b711558bf7ff0f80d5",
+      "config": null,
+      "splits": {
+        "train": "train",
+        "dev": "validation"
+      },
+      "families": [
+        "criterion_check"
+      ],
+      "label_tier": "human",
+      "license": "cc-by-sa-3.0",
+      "fields": [
+        "question",
+        "passage",
+        "answer"
+      ]
+    },
+    "banking77": {
+      "repo": "PolyAI/banking77",
+      "revision": "1846984189f2bc0ac51c6fc3a600fa9e1714e0c6",
+      "config": null,
+      "splits": {
+        "train": "train",
+        "dev": "test"
+      },
+      "families": [
+        "policy_routing"
+      ],
+      "label_tier": "human",
+      "license": "cc-by-4.0",
+      "fields": [
+        "text",
+        "label"
+      ]
+    }
+  }
+}

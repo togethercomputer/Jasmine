@@ -4,8 +4,9 @@ Three stages. Each has an exit metric; do not start the next until the previous 
 
 ## Stage 1: SFT baseline (reuse tev1)
 
-LoRA SFT on Qwen3.5-4B with the data from doc 2, launched through tev1's
-`examples/train_together.py` with `configs/sft-qwen3.5-4b.json`. Changes from tev1's new-v1
+LoRA SFT on Qwen3.5-4B with the data from doc 2, run with `train/train_lora.py` on your
+own GPUs or `train/train_together.py` as a Together job, both reading
+`configs/sft-qwen3.5-4b.json`. Changes from tev1's new-v1
 recipe and why:
 
 | Setting | tev1 | here | reason |
@@ -59,7 +60,7 @@ holdout improves over stage 2 without accuracy loss on the human-labeled test.
 
 A non-autoregressive parallel sampler like TypeSafe describes. It is a model-architecture
 research project. The autoregressive single-letter design with prefix caching gets the same
-API shape at Tev1's measured ~159 decisions/s per H100; revisit only if latency or cost per
+API shape at one output token per decision; revisit only if latency or cost per
 decision becomes the blocker after v1 ships.
 
 ## Reproducibility

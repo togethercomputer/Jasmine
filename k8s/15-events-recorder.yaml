@@ -1,0 +1,52 @@
+# Records node lifecycle events (preemption notices, removals, replacements) and this namespace's
+# pod events to /work/cluster-events.jsonl. Kubernetes drops events after about an hour; a
+# preempted run needs them for its timeline. Read-only access to events, nothing else.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: qdm-events, namespace: qdm}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: qdm-events-reader}
+rules:
+  - {apiGroups: [""], resources: [events], verbs: [get, list, watch]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: qdm-events-reader}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: qdm-events-reader}
+subjects:
+  - {kind: ServiceAccount, name: qdm-events, namespace: qdm}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: qdm-events, namespace: qdm}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: qdm-events}}
+  template:
+    metadata: {labels: {app: qdm-events}}
+    spec:
+      serviceAccountName: qdm-events
+      volumes:
+        - {name: work, persistentVolumeClaim: {claimName: qdm-work}}
+        - {name: src, configMap: {name: qdm-src}}
+      containers:
+        - name: recorder
+          image: python:3.12-slim
+          securityContext:   # least privilege: the job needs none of these (Broly / CIS checks)
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          command: ["bash", "-ceu"]
+          args:
+            - |
+              mkdir -p /tmp/code && tar -xzf /src/src.tar.gz -C /tmp/code
+              exec python -u /tmp/code/scripts/record_events.py /work/cluster-events.jsonl
+          volumeMounts:
+            - {name: work, mountPath: /work, subPath: qdm}
+            - {name: src, mountPath: /src}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}

@@ -1,0 +1,93 @@
+# Stage 4: LoRA SFT on one GPU. Set GPUS>1 and the job uses accelerate DDP on one node.
+# backoffLimit + --resume: after a preemption or a watchdog exit the pod restarts and continues from
+# the last checkpoint under /work/runs/$RUN/checkpoints (saved every 250 steps). The Python environment
+# lives on the volume (k8s/env.sh), so a retry does not reinstall it. /work/runs/$RUN/events.jsonl is the
+# run's timeline across pods. With the qdm-r2 secret present, final weights are copied to R2 at the end. FRESH=1 discards an existing run dir, but only
+# once per launch (LAUNCH_ID marker): a retried pod must not wipe the checkpoints it is meant to resume.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: qdm-train
+  namespace: qdm
+spec:
+  backoffLimit: 20   # the test cluster reclaims its preemptible GPU node roughly hourly; each retry resumes
+  ttlSecondsAfterFinished: 172800
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      volumes:
+        - {name: work, persistentVolumeClaim: {claimName: qdm-work}}
+        - {name: src, configMap: {name: qdm-src}}
+        - {name: shm, emptyDir: {medium: Memory, sizeLimit: 32Gi}}
+        - {name: r2, secret: {secretName: qdm-r2, optional: true}}   # R2_ENDPOINT, R2_BUCKET, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
+      containers:
+        - name: train
+          image: pytorch/pytorch:2.5.1-cuda12.4-cudnn9-devel
+          securityContext:   # least privilege: the job needs none of these (Broly / CIS checks)
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          workingDir: /work
+          env:
+            - {name: HF_HOME, value: /work/hf}
+            - {name: HF_HUB_OFFLINE, value: "1"}   # base model is prefetched; no Hub calls (8 ranks x N workers got rate-limited)
+            - {name: DATASET, value: data/v1}
+            - {name: RUN, value: qdm-4b-v0}
+            - {name: CONFIG, value: configs/sft-qwen3.5-4b.json}
+            - {name: GPUS, value: "1"}
+            - {name: FRESH, value: "0"}
+            - {name: LAUNCH_ID, value: "0"}   # set by k8s/run.sh per launch
+            - {name: BATCH, value: "2"}      # per-device; the recipe's batch 8 is reached with ACCUM
+            - {name: ACCUM, value: "4"}
+            - {name: PYTORCH_CUDA_ALLOC_CONF, value: expandable_segments:True}
+            - {name: TORCH_NCCL_ASYNC_ERROR_HANDLING, value: "1"}   # a hung collective raises instead of spinning forever
+            - {name: NCCL_DEBUG, value: WARN}
+            - {name: MALLOC_ARENA_MAX, value: "2"}   # bounds glibc arena fragmentation from variable-size batches; a suspect for the memory growth
+            - {name: TSA_R2, value: "http://tsa.tsa.svc.cluster.local:18080/r2"}   # accelerator route for the R2 source; export reads back through it
+            - name: NODE_NAME
+              valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+            - name: HF_TOKEN
+              valueFrom: {secretKeyRef: {name: qdm-secrets, key: HF_TOKEN, optional: true}}
+          volumeMounts:
+            - {name: work, mountPath: /work, subPath: qdm}
+            - {name: src, mountPath: /src}
+            - {name: shm, mountPath: /dev/shm}
+            - {name: r2, mountPath: /secrets/r2, readOnly: true}
+          resources:
+            # Host memory grows by roughly 20 MB per optimizer step across 8 ranks (see docs/06-runbook.md).
+            # At a 128Gi limit every pod stalled in kernel reclaim or was OOM-killed after 5,000-6,600 steps.
+            requests: {cpu: "8", memory: 64Gi, nvidia.com/gpu: 1}
+            limits: {cpu: "16", memory: 600Gi, nvidia.com/gpu: 1}
+          command: ["bash", "-ceu"]
+          args:
+            - |
+              T_POD=$(date +%s)
+              rm -rf /work/code && mkdir -p /work/code && tar -xzf /src/src.tar.gz -C /work/code
+              cd /work/code
+              if [ "$FRESH" = "1" ] && [ "$(cat "/work/runs/$RUN/.launch_id" 2>/dev/null)" != "$LAUNCH_ID" ]; then
+                echo "FRESH: discarding /work/runs/$RUN (launch $LAUNCH_ID)"; rm -rf "/work/runs/$RUN"
+              fi
+              mkdir -p "/work/runs/$RUN" && echo "$LAUNCH_ID" > "/work/runs/$RUN/.launch_id"
+              ev() { printf '{"t":"%s","ts":%s,"event":"%s","pod":"%s","node":"%s"%s}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(date +%s)" "$1" "$HOSTNAME" "$NODE_NAME" "${2:-}" >> "/work/runs/$RUN/events.jsonl"; }
+              ev pod_start ",\"launch\":\"$LAUNCH_ID\",\"gpus\":$GPUS"
+              . k8s/env.sh
+              ev env_ready ",\"env\":\"$ENV_STATE\",\"seconds\":$(( $(date +%s) - T_POD ))"
+              nvidia-smi --query-gpu=name,memory.total --format=csv
+              if [ "$GPUS" -gt 1 ]; then
+                accelerate launch --num_processes "$GPUS" --mixed_precision bf16 train/train_lora.py \
+                  --config "$CONFIG" --data "/work/$DATASET" --output "/work/runs/$RUN" --merge --resume \
+                  --set "batch_size=$BATCH" --set "gradient_accumulation_steps=$ACCUM"
+              else
+                python train/train_lora.py --config "$CONFIG" --data "/work/$DATASET" --output "/work/runs/$RUN" --merge --resume \
+                  --set "batch_size=$BATCH" --set "gradient_accumulation_steps=$ACCUM"
+              fi
+              echo "TRAIN OK: /work/runs/$RUN"; cat "/work/runs/$RUN/run.json"
+              # Weights leave the cluster as soon as they exist. A failed export does not fail the run:
+              # the weights are still on the volume and `k8s/run.sh export` retries it.
+              if [ -f /secrets/r2/R2_BUCKET ]; then
+                python scripts/export_run.py "/work/runs/$RUN" --outputs "/work/outputs/$RUN" --r2-from /secrets/r2 --tsa "$TSA_R2" \
+                  && ev exported_r2 || { echo "R2 EXPORT FAILED: weights remain on the volume; rerun k8s/run.sh export $RUN"; ev export_failed; }
+              else
+                echo "R2 EXPORT SKIPPED: no qdm-r2 secret mounted; run k8s/run.sh export $RUN once it exists"
+              fi

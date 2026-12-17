@@ -55,10 +55,28 @@ preference datasets, several of which have research-only or share-alike terms. I
 data (eval harness outputs, customer traces) needs an explicit rights decision per source.
 Default is that the recipe is publishable and the data stays local.
 
-## Build pipeline
+## Build pipeline (implemented)
 
-Extend tev1's builders rather than replacing them: `fetch_sources.py` → one builder per
-family → `validate_*.py` → a final merge that deduplicates on normalized state, checks split
-isolation and template alignment, and writes `manifest.json`, `membership.json`,
-`validation.json`. The output `instruction/train.jsonl` and `dev.jsonl` feed
-`examples/train_together.py --data ... --settings configs/sft-qwen3.5-4b.json` directly.
+`scripts/lock_sources.py` pins revisions → `scripts/fetch_sources.py` caches raw rows →
+`scripts/build_dataset.py` converts public sources (`qdm/data/public.py`), generates the
+synthetic families (`qdm/data/synthetic.py`), splits by group hash, balances labels per
+source budget (`configs/data-mix.json`), augments (`qdm/data/augment.py`), and writes
+`records/`, `sft/`, `manifest.json`, `validation.json` → `qdm.data.render` renders prompts
+with the base tokenizer and audits token lengths. The same shape as tev1's pipeline, with
+the families above instead of its classification mix.
+
+### Public sources pinned (`sources.lock.json`)
+
+| Source | Family | Label tier | Notes |
+|---|---|---|---|
+| nvidia/HelpSteer2 | rubric_score (helpfulness, correctness 0–4), pairwise_preference | human | two responses per prompt give human pairs |
+| Anthropic/hh-rlhf | pairwise_preference | human | last assistant turn compared, side randomized |
+| HuggingFaceH4/ultrafeedback_binarized | pairwise_preference | llm | tagged `llm`; ablate and down-weight |
+| xsum_factuality (+ EdinburghNLP/xsum for articles) | faithfulness | human | majority of three annotators, soft labels kept |
+| nyu-mll/multi_nli | faithfulness with `unknown` | human | neutral → unknown |
+| google/boolq | criterion_check | human | |
+| PolyAI/banking77 | policy_routing | human | 10 candidate intents per record |
+
+Synthetic families (`synthetic_policy`, `synthetic_constraint`, `synthetic_tool`) carry
+their rule trees, facts, and checker parameters in `provenance`, so every label can be
+re-derived without the generator.

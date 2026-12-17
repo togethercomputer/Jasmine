@@ -1,0 +1,56 @@
+# Stage 8: copy a finished run off the cluster: to R2 (qdm-r2 secret) and/or a Hugging Face model
+# repo (HF_REPO + qdm-secrets/HF_TOKEN). CPU only. The train job already does the R2 copy as its last
+# step when the secret exists; this job is for running it on demand or after creating the secret.
+# The shared volume is the only place weights exist until an export runs, and a cluster teardown
+# can take it along. scripts/export_run.py documents the layout and the manifest.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: qdm-export
+  namespace: qdm
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 172800
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      volumes:
+        - {name: work, persistentVolumeClaim: {claimName: qdm-work}}
+        - {name: src, configMap: {name: qdm-src}}
+        - {name: r2, secret: {secretName: qdm-r2, optional: true}}
+      containers:
+        - name: export
+          image: python:3.12-slim
+          securityContext:   # least privilege: the job needs none of these (Broly / CIS checks)
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          workingDir: /work
+          env:
+            - {name: RUN, value: qdm-4b-v0}
+            - {name: HF_REPO, value: ""}        # owner/name; empty = no Hugging Face export
+            - {name: PRIVATE, value: "1"}
+            - {name: HF_HUB_ENABLE_HF_TRANSFER, value: "1"}
+            - {name: TSA_R2, value: "http://tsa.tsa.svc.cluster.local:18080/r2"}
+            - name: HF_TOKEN
+              valueFrom: {secretKeyRef: {name: qdm-secrets, key: HF_TOKEN, optional: true}}
+          volumeMounts:
+            - {name: work, mountPath: /work, subPath: qdm}
+            - {name: src, mountPath: /src}
+            - {name: r2, mountPath: /secrets/r2, readOnly: true}
+          resources:
+            requests: {cpu: "2", memory: 4Gi}
+            limits: {cpu: "8", memory: 16Gi}
+          command: ["bash", "-ceu"]
+          args:
+            - |
+              rm -rf /tmp/code && mkdir -p /tmp/code && tar -xzf /src/src.tar.gz -C /tmp/code && cd /tmp/code
+              R="/work/runs/$RUN"; ls -la "$R" || { echo "EXPORT FAILED: $R not on this volume"; ls -la /work /work/runs 2>/dev/null || true; exit 1; }
+              pip install -q --root-user-action=ignore boto3 "huggingface_hub[hf_transfer]"
+              ARGS=()
+              [ -f /secrets/r2/R2_BUCKET ] && ARGS+=(--r2-from /secrets/r2 --tsa "$TSA_R2")
+              [ -n "$HF_REPO" ] && ARGS+=(--hf-repo "$HF_REPO")
+              [ -n "$HF_REPO" ] && [ "$PRIVATE" != "1" ] && ARGS+=(--public)
+              [ "${#ARGS[@]}" -gt 0 ] || { echo "EXPORT FAILED: no qdm-r2 secret and no HF_REPO; nothing to export to"; exit 1; }
+              python scripts/export_run.py "$R" --outputs "/work/outputs/$RUN" "${ARGS[@]}"

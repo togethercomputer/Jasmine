@@ -51,7 +51,9 @@ suites of different sizes into one headline.
 
 ## Result files
 
-Keep tev1's `results.jsonl` + `report.json` convention and add the `probs`, `labels`,
-`kind`, `permutation_group`, and `answer_key_by_label` fields `qdm.report` expects. A thin
-adapter over tev1's `scripts/evaluate.py` output (which already requests `logprobs` and
-`top_logprobs`) is enough; the fields are documented in `qdm/report.py`.
+`qdm.evaluate` writes `results.jsonl` (one row per decision with `probs`, `labels`, `kind`,
+`family`, `gold`, `valid`, `latency_ms`, `permutation_group`, `answer_key_by_label`) and
+`report.json` (summary plus the records file's sha256). `qdm.calibrate` fits temperatures
+from a dev results file; `qdm.report` scores any results file raw and calibrated. The
+`local` provider reads letter logits directly from the model; the `endpoint` provider goes
+through the same request the product will send, so the two must agree before launch.

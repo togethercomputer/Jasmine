@@ -1,0 +1,52 @@
+# Stage 7: paired comparison against Jev on tev1's public third-party suites, through the served
+# model (qdm-serve) so the comparison exercises the same wrapper a client would. CPU only.
+# Needs raw.githubusercontent.com (pinned tev1 commit, sha256-verified) and the serve Deployment up.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: qdm-compare
+  namespace: qdm
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 172800
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      volumes:
+        - {name: work, persistentVolumeClaim: {claimName: qdm-work}}
+        - {name: src, configMap: {name: qdm-src}}
+      containers:
+        - name: compare
+          image: python:3.12-slim
+          securityContext:   # least privilege: the job needs none of these (Broly / CIS checks)
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          workingDir: /work
+          env:
+            - {name: RUN, value: qdm-4b-v0}
+            - {name: BASE_URL, value: http://qdm-serve.qdm.svc:8000/v1}
+            - {name: CONCURRENCY, value: "15"}   # tev1 ran its Qwen side at 15
+          volumeMounts:
+            - {name: work, mountPath: /work, subPath: qdm}
+            - {name: src, mountPath: /src}
+          resources:
+            requests: {cpu: "2", memory: 4Gi}
+            limits: {cpu: "4", memory: 8Gi}
+          command: ["bash", "-ceu"]
+          args:
+            - |
+              rm -rf /work/code && mkdir -p /work/code && tar -xzf /src/src.tar.gz -C /work/code
+              cd /work/code
+              pip install -q -e .
+              B=evaluation/public-third-party; OUT="/work/outputs/$RUN/paired-jev"; rm -rf "$OUT"
+              python scripts/paired_jev.py fetch "$B"
+              python scripts/paired_jev.py convert "$B/inputs.json" "/work/outputs/$RUN/paired-jev-records.jsonl"
+              for i in $(seq 1 60); do python -c "import urllib.request; urllib.request.urlopen('${BASE_URL%/v1}/health', timeout=5)" 2>/dev/null && break; echo "waiting for $BASE_URL"; sleep 10; done
+              python -m qdm.client examples/pairwise-choice.json --base-url "$BASE_URL" --model "$RUN" --dialect vllm   # one request: wrapper sanity
+              python -m qdm.evaluate --provider endpoint --base-url "$BASE_URL" --model "$RUN" \
+                --records "/work/outputs/$RUN/paired-jev-records.jsonl" --output "$OUT" --concurrency "$CONCURRENCY" --dialect vllm
+              python scripts/paired_jev.py analyze "$OUT/results.jsonl" "$B" --temperatures "/work/outputs/$RUN/temperatures.json" \
+                --output "$OUT" --model-name "$RUN"
+              echo "COMPARE OK: $OUT"

@@ -1,0 +1,50 @@
+{
+  "settings": {
+    "model": "Qwen/Qwen3.5-4B",
+    "revision": null,
+    "lora_r": 16,
+    "lora_alpha": 32,
+    "lora_dropout": 0.0,
+    "lora_trainable_modules": "all-linear",
+    "n_epochs": 2,
+    "batch_size": 2,
+    "gradient_accumulation_steps": 1,
+    "learning_rate": 5e-05,
+    "lr_scheduler_type": "cosine",
+    "warmup_ratio": 0.03,
+    "weight_decay": 0.0,
+    "max_grad_norm": 1.0,
+    "max_seq_length": 8192,
+    "random_seed": 42,
+    "n_evals": 8,
+    "n_checkpoints": 4,
+    "bf16": true,
+    "gradient_checkpointing": true
+  },
+  "data": "/work/data/v1",
+  "train_rows": 136392,
+  "dev_rows": 8091,
+  "dropped_over_max": {
+    "train": 0,
+    "dev": 0
+  },
+  "train_metrics": {
+    "train_runtime": 5452.8474,
+    "train_samples_per_second": 16.284,
+    "train_steps_per_second": 1.018,
+    "total_flos": 4.0355997435171963e+18,
+    "train_loss": 0.14198504394239134,
+    "epoch": 2.0
+  },
+  "eval_metrics": {
+    "eval_loss": 0.27420681715011597,
+    "eval_runtime": 65.2858,
+    "eval_samples_per_second": 123.932,
+    "eval_steps_per_second": 7.751,
+    "epoch": 2.0
+  },
+  "wall_seconds": 5546.065535068512,
+  "world_size": 8,
+  "cuda": true,
+  "resumed_from": "/work/runs/jasmine-1-4b/checkpoints/checkpoint-11500"
+}
